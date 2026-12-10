@@ -17,6 +17,28 @@ import {
   UNIVERSITY_EMAIL_HINT,
 } from '../../utils/authHelpers';
 
+const bannerBaseStyle: React.CSSProperties = {
+  padding: '12px 16px',
+  borderRadius: '10px',
+  fontSize: '13px',
+  marginBottom: '16px',
+  lineHeight: 1.4,
+};
+
+const errorBannerStyle: React.CSSProperties = {
+  ...bannerBaseStyle,
+  backgroundColor: '#fef2f2',
+  border: '1px solid #fecaca',
+  color: '#b91c1c',
+};
+
+const noticeBannerStyle: React.CSSProperties = {
+  ...bannerBaseStyle,
+  backgroundColor: '#f0fdf4',
+  border: '1px solid #bbf7d0',
+  color: '#166534',
+};
+
 export const AuthPage: React.FC = () => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
@@ -223,31 +245,13 @@ export const AuthPage: React.FC = () => {
 
         {/* Error Alert */}
         {error && (
-          <div style={{
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            color: '#b91c1c',
-            padding: '12px 16px',
-            borderRadius: '10px',
-            fontSize: '13px',
-            marginBottom: '16px',
-            lineHeight: 1.4,
-          }}>
+          <div style={errorBannerStyle}>
             ⚠️ {error}
           </div>
         )}
 
         {notice && (
-          <div style={{
-            backgroundColor: '#f0fdf4',
-            border: '1px solid #bbf7d0',
-            color: '#166534',
-            padding: '12px 16px',
-            borderRadius: '10px',
-            fontSize: '13px',
-            marginBottom: '16px',
-            lineHeight: 1.4,
-          }}>
+          <div style={noticeBannerStyle}>
             {notice}
           </div>
         )}
