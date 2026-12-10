@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
+import { useAuth } from '../../hooks/useAuth';
+import { avatarUrl } from '../../utils/avatar';
 
 const C = {
   background: '#f7f9fb',
@@ -23,6 +25,8 @@ const CATEGORIES = ['All Items', 'Textbooks', 'Dorm Essentials', 'Tutoring Servi
 
 const MarketplaceScreen = () => {
   const navigation = useNavigation<any>();
+  const { user, userData } = useAuth();
+  const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All Items');
   const [items, setItems] = useState<any[]>([]);
@@ -66,7 +70,7 @@ const MarketplaceScreen = () => {
         <View style={styles.iconBtn} />
         <Text style={styles.headerTitle}>College Hub</Text>
         <Pressable style={styles.profileBtn} onPress={() => navigation.navigate('Profile')}>
-          <Image source={{ uri: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE' }} style={styles.profileAvatar} />
+          <Image source={{ uri: myAvatar }} style={styles.profileAvatar} />
         </Pressable>
       </View>
 
@@ -121,7 +125,7 @@ const MarketplaceScreen = () => {
                 <View style={styles.cardFooter}>
                   <Text style={styles.itemCategory}>{item.category}</Text>
                   <View style={styles.sellerRow}>
-                    <Image source={{ uri: item.sellerAvatar || 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE' }} style={styles.sellerAvatar} />
+                    <Image source={{ uri: avatarUrl(item.sellerAvatar, item.sellerName) }} style={styles.sellerAvatar} />
                     <Text style={styles.sellerName} numberOfLines={1}>{item.sellerName || item.seller || 'Student'}</Text>
                   </View>
                 </View>

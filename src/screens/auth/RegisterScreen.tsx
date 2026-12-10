@@ -1,16 +1,21 @@
 import React from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput, KeyboardAvoidingView, Platform, ScrollView, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { createUserWithEmailAndPassword, GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
-import { doc, setDoc, getDoc, serverTimestamp } from 'firebase/firestore';
+import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, firestore } from '../../config/firebaseConfig';
-import { GoogleSignin } from '../../services/googleSignin';
-import { useAuth } from '../../hooks/useAuth';
-
-GoogleSignin.configure({
-  webClientId: '182883918097-r0q0p9sfaavq4f2t3dvhtc2e8cd5t655.apps.googleusercontent.com', 
-  iosClientId: '182883918097-u736b15ls1nuulqd7gm1d8b4f2ebeu1p.apps.googleusercontent.com',
-});
+import {
+  GoogleSignInCancelledError,
+  isGoogleSignInAvailable,
+  signInWithGoogle,
+} from '../../services/googleSignin';
+import {
+  getAuthErrorMessage,
+  isUniversityEmail,
+  isValidEmail,
+  MIN_PASSWORD_LENGTH,
+  UNIVERSITY_EMAIL_HINT,
+} from '../../utils/authHelpers';
 
 const C = {
   background: '#f7f9fb',
@@ -25,53 +30,64 @@ const C = {
 };
 
 const RegisterScreen = ({ navigation }: any) => {
-  const { loginAsDemoStudent } = useAuth();
   const [name, setName] = React.useState('');
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [confirmPassword, setConfirmPassword] = React.useState('');
+  const [acceptedTerms, setAcceptedTerms] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState('');
 
   const handleRegister = async () => {
-    if (!name || !email || !password || !confirmPassword) {
+    const trimmedName = name.trim();
+    const trimmedEmail = email.trim();
+    if (!trimmedName || !trimmedEmail || !password || !confirmPassword) {
       setError('Please fill in all fields.');
+      return;
+    }
+    if (!isValidEmail(trimmedEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!isUniversityEmail(trimmedEmail)) {
+      setError(UNIVERSITY_EMAIL_HINT);
+      return;
+    }
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
       return;
     }
     if (password !== confirmPassword) {
       setError('Passwords do not match.');
       return;
     }
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      setError('Please enter a valid email address.');
-      return;
-    }
-
-    // Allow .edu emails or saveetha.com emails
-    if (!email.toLowerCase().endsWith('.edu') && !email.toLowerCase().endsWith('@saveetha.com')) {
-      setError('Please use a valid university email (.edu or @saveetha.com).');
+    if (!acceptedTerms) {
+      setError('Please accept the Terms of Service and Privacy Policy.');
       return;
     }
 
     setLoading(true);
     setError('');
-    
     try {
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      const uid = userCredential.user.uid;
-      
-      await setDoc(doc(firestore, 'users', uid), {
-        uid,
-        name,
-        displayName: name,
-        email,
-        onboardingCompleted: true,
-        createdAt: serverTimestamp(),
-      }, { merge: true });
-    } catch (err: any) {
-      setError(err.message || 'Registration failed');
+      const { user } = await createUserWithEmailAndPassword(auth, trimmedEmail, password);
+      await updateProfile(user, { displayName: trimmedName });
+      // Profile starts incomplete; onboarding collects reg no, department and year.
+      await setDoc(
+        doc(firestore, 'users', user.uid),
+        {
+          uid: user.uid,
+          id: user.uid,
+          name: trimmedName,
+          displayName: trimmedName,
+          email: user.email,
+          role: 'student',
+          onboardingCompleted: false,
+          createdAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+    } catch (err) {
+      setError(getAuthErrorMessage(err, 'Registration failed. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -81,48 +97,11 @@ const RegisterScreen = ({ navigation }: any) => {
     try {
       setLoading(true);
       setError('');
-      
-      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-      const signInResult = await GoogleSignin.signIn();
-      const email = signInResult.data?.user?.email || '';
-
-      // Allow .edu emails or saveetha.com emails
-      if (!email.toLowerCase().endsWith('.edu') && !email.toLowerCase().endsWith('@saveetha.com')) {
-        await GoogleSignin.signOut();
-        throw new Error('Please use a valid university email (.edu or @saveetha.com).');
+      await signInWithGoogle();
+    } catch (err) {
+      if (!(err instanceof GoogleSignInCancelledError)) {
+        setError(getAuthErrorMessage(err, 'Google sign-up failed. Please try again.'));
       }
-
-      const idToken = signInResult.data?.idToken;
-      if (!idToken) {
-        throw new Error('No ID token found');
-      }
-
-      // In Expo Go sandbox mode, immediately activate demo student
-      if (idToken === 'mock-expo-go-id-token') {
-        await loginAsDemoStudent();
-        return;
-      }
-
-      const googleCredential = GoogleAuthProvider.credential(idToken);
-      const userCredential = await signInWithCredential(auth, googleCredential);
-      const uid = userCredential.user.uid;
-      const userEmail = userCredential.user.email || '';
-      const userName = userCredential.user.displayName || 'Google User';
-
-      const userDocRef = doc(firestore, 'users', uid);
-      const userDoc = await getDoc(userDocRef);
-      if (!userDoc.exists()) {
-        await setDoc(userDocRef, {
-          uid,
-          name: userName,
-          displayName: userName,
-          email: userEmail,
-          onboardingCompleted: true,
-          createdAt: serverTimestamp(),
-        }, { merge: true });
-      }
-    } catch (err: any) {
-      setError(err.message || 'Google Registration failed');
     } finally {
       setLoading(false);
     }
@@ -134,7 +113,7 @@ const RegisterScreen = ({ navigation }: any) => {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'} 
         style={styles.keyboardView}
       >
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
           
           <View style={styles.headerContainer}>
             <View style={styles.logoIcon}><Text style={styles.logoIconText}>🎓</Text></View>
@@ -165,7 +144,7 @@ const RegisterScreen = ({ navigation }: any) => {
               </View>
 
               <View style={styles.inputGroup}>
-                <Text style={styles.label}>College Email (.edu)</Text>
+                <Text style={styles.label}>University Email</Text>
                 <View style={styles.inputContainer}>
                   <Text style={styles.inputIcon}>✉️</Text>
                   <TextInput 
@@ -174,11 +153,13 @@ const RegisterScreen = ({ navigation }: any) => {
                     placeholderTextColor={C.outlineVariant}
                     keyboardType="email-address"
                     autoCapitalize="none"
+                    autoCorrect={false}
+                    autoComplete="email"
                     value={email}
                     onChangeText={setEmail}
                   />
                 </View>
-                <Text style={styles.infoText}>ℹ️ Must end in .edu for campus verification</Text>
+                <Text style={styles.infoText}>ℹ️ {UNIVERSITY_EMAIL_HINT}</Text>
               </View>
 
               <View style={styles.inputGroup}>
@@ -187,9 +168,11 @@ const RegisterScreen = ({ navigation }: any) => {
                   <Text style={styles.inputIcon}>🔒</Text>
                   <TextInput 
                     style={styles.input}
-                    placeholder="••••••••"
+                    placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`}
                     placeholderTextColor={C.outlineVariant}
                     secureTextEntry
+                    autoCapitalize="none"
+                    textContentType="newPassword"
                     value={password}
                     onChangeText={setPassword}
                   />
@@ -202,67 +185,58 @@ const RegisterScreen = ({ navigation }: any) => {
                   <Text style={styles.inputIcon}>🔒</Text>
                   <TextInput 
                     style={styles.input}
-                    placeholder="••••••••"
+                    placeholder="Re-enter password"
                     placeholderTextColor={C.outlineVariant}
                     secureTextEntry
+                    autoCapitalize="none"
+                    textContentType="newPassword"
                     value={confirmPassword}
                     onChangeText={setConfirmPassword}
                   />
                 </View>
               </View>
 
-              <View style={styles.checkboxRow}>
-                <View style={styles.checkbox} />
-                <Text style={styles.checkboxText}>
-                  I agree to the <Text style={styles.linkText}>Terms of Service</Text> and <Text style={styles.linkText}>Privacy Policy</Text>.
-                </Text>
-              </View>
-
-              <Pressable style={styles.submitBtn} onPress={handleRegister} disabled={loading}>
-                <Text style={styles.submitBtnText}>{loading ? 'Creating Account...' : 'Create Account ➔'}</Text>
-              </Pressable>
-
-              <View style={styles.divider}>
-                <View style={styles.dividerLine} />
-                <Text style={styles.dividerText}>OR</Text>
-                <View style={styles.dividerLine} />
-              </View>
-
-              <Pressable style={styles.googleBtn} onPress={handleGoogleRegister} disabled={loading}>
-                <Text style={styles.googleBtnText}>{loading ? 'Connecting...' : 'Sign up with Google'}</Text>
-              </Pressable>
-
-              {/* Instant Student Demo Preview */}
-              <Pressable 
-                style={styles.demoBtn} 
-                onPress={async () => {
-                  try {
-                    setLoading(true);
-                    await loginAsDemoStudent();
-                  } finally {
-                    setLoading(false);
-                  }
-                }} 
-                disabled={loading}
+              <Pressable
+                style={styles.checkboxRow}
+                onPress={() => setAcceptedTerms((v) => !v)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: acceptedTerms }}
               >
-                <Text style={styles.demoBtnText}>⚡ Instant Student Demo Preview</Text>
+                <View style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}>
+                  {acceptedTerms ? <Text style={styles.checkmark}>✓</Text> : null}
+                </View>
+                <Text style={styles.checkboxText}>
+                  I agree to the <Text style={styles.termsText}>Terms of Service</Text> and <Text style={styles.termsText}>Privacy Policy</Text>.
+                </Text>
               </Pressable>
+
+              <Pressable style={[styles.submitBtn, loading && styles.btnDisabled]} onPress={handleRegister} disabled={loading} accessibilityRole="button">
+                {loading ? <ActivityIndicator color="#ffffff" /> : <Text style={styles.submitBtnText}>Create Account</Text>}
+              </Pressable>
+
+              {isGoogleSignInAvailable && (
+                <>
+                  <View style={styles.divider}>
+                    <View style={styles.dividerLine} />
+                    <Text style={styles.dividerText}>OR</Text>
+                    <View style={styles.dividerLine} />
+                  </View>
+
+                  <Pressable style={[styles.googleBtn, loading && styles.btnDisabled]} onPress={handleGoogleRegister} disabled={loading} accessibilityRole="button">
+                    <Text style={styles.googleBtnText}>Sign up with Google</Text>
+                  </Pressable>
+                </>
+              )}
 
               <View style={styles.loginRow}>
                 <Text style={styles.loginText}>Already have an account? </Text>
-                <Pressable onPress={() => navigation?.navigate('Login')}>
+                <Pressable onPress={() => navigation.navigate('Login')} disabled={loading}>
                   <Text style={styles.loginLink}>Log in</Text>
                 </Pressable>
               </View>
             </View>
           </View>
           
-          <View style={styles.footerLinks}>
-            <Text style={styles.footerLink}>Help Center</Text>
-            <Text style={styles.footerDot}>•</Text>
-            <Text style={styles.footerLink}>Contact Campus Rep</Text>
-          </View>
-
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -284,7 +258,7 @@ const styles = StyleSheet.create({
   cardHeader: { marginBottom: 24 },
   title: { fontSize: 24, fontWeight: '700', color: C.onSurface, marginBottom: 4 },
   subtitle: { fontSize: 16, color: C.onSurfaceVariant },
-  errorText: { color: 'red', marginTop: 8, fontSize: 14 },
+  errorText: { color: '#dc2626', marginTop: 8, fontSize: 14, fontWeight: '500' },
   
   form: { gap: 16 },
   inputGroup: { gap: 4 },
@@ -298,7 +272,10 @@ const styles = StyleSheet.create({
   checkboxRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 4 },
   checkbox: { width: 20, height: 20, borderRadius: 4, borderWidth: 1, borderColor: C.outline, backgroundColor: C.surfaceLowest, marginTop: 2 },
   checkboxText: { flex: 1, fontSize: 14, color: C.onSurfaceVariant, lineHeight: 20 },
-  linkText: { color: C.primary, fontWeight: '600' },
+  checkboxChecked: { backgroundColor: C.primary, borderColor: C.primary, alignItems: 'center', justifyContent: 'center' },
+  checkmark: { color: '#ffffff', fontSize: 14, fontWeight: '800', lineHeight: 16 },
+  termsText: { color: C.onSurface, fontWeight: '600' },
+  btnDisabled: { opacity: 0.6 },
   
   submitBtn: { backgroundColor: C.primary, height: 56, borderRadius: 28, justifyContent: 'center', alignItems: 'center', marginTop: 16, shadowColor: 'rgba(0,0,0,0.1)', shadowOpacity: 1, shadowRadius: 4, shadowOffset: { width: 0, height: 2 } },
   submitBtnText: { color: 'white', fontSize: 16, fontWeight: '700' },
@@ -310,16 +287,11 @@ const styles = StyleSheet.create({
   googleBtn: { backgroundColor: C.surfaceLowest, height: 52, borderRadius: 26, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderColor: C.outlineVariant },
   googleBtnText: { color: C.onSurface, fontSize: 16, fontWeight: '600' },
   
-  demoBtn: { backgroundColor: '#003ec7', height: 52, borderRadius: 26, justifyContent: 'center', alignItems: 'center', marginTop: 10, shadowColor: '#003ec7', shadowOpacity: 0.2, shadowRadius: 6, shadowOffset: { width: 0, height: 3 } },
-  demoBtnText: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
   
   loginRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 16 },
   loginText: { fontSize: 16, color: C.onSurfaceVariant },
   loginLink: { fontSize: 16, color: C.primary, fontWeight: '600' },
   
-  footerLinks: { flexDirection: 'row', justifyContent: 'center', gap: 16, marginTop: 24 },
-  footerLink: { fontSize: 12, color: C.outline, fontWeight: '600' },
-  footerDot: { fontSize: 12, color: C.outlineVariant },
 });
 
 export default RegisterScreen;

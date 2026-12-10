@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { onAuthStateChanged, signOut, User as FirebaseUser } from 'firebase/auth';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, firestore } from '../config/firebaseConfig';
 import { Sidebar, WebTab } from './components/Sidebar';
@@ -25,8 +25,9 @@ export const AppWeb: React.FC = () => {
   // Real-time Firebase Authentication listener
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        setCurrentUser(user);
+      setCurrentUser(user);
+      if (!user) {
+        setUserData(null);
       }
       setAuthLoading(false);
     });
@@ -51,11 +52,6 @@ export const AppWeb: React.FC = () => {
       return () => unsubscribeDoc();
     }
   }, [currentUser?.uid]);
-
-  const handleSelectRealUser = (realUser: any) => {
-    setCurrentUser(realUser);
-    setUserData(realUser);
-  };
 
   const handleInitiateChat = (userId: string, userName: string, userAvatar?: string) => {
     setActiveChatTarget({ userId, userName, userAvatar });
@@ -110,7 +106,7 @@ export const AppWeb: React.FC = () => {
 
   // If not logged in, render real Auth Page
   if (!currentUser) {
-    return <AuthPage onSelectRealUser={handleSelectRealUser} />;
+    return <AuthPage />;
   }
 
   const { title, subtitle } = getPageTitle(currentTab);
@@ -127,7 +123,6 @@ export const AppWeb: React.FC = () => {
         user={currentUser}
         userData={userData}
         onLogout={handleLogout}
-        onSwitchUser={handleSelectRealUser}
       />
 
       {/* Main Content Area */}
@@ -174,8 +169,7 @@ export const AppWeb: React.FC = () => {
               user={currentUser}
               userData={userData}
               activeChatTarget={activeChatTarget}
-              onSwitchUser={handleSelectRealUser}
-            />
+                  />
           )}
 
           {currentTab === 'profile' && (

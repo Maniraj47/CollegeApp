@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, ScrollView, Pressable, Switch, Alert, Image } f
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../hooks/useAuth';
+import { avatarUrl } from '../../utils/avatar';
 
 const C = {
   background: '#f7f9fb',
@@ -16,12 +17,12 @@ const C = {
   danger: '#d32f2f',
 };
 
-const COMMON_AVATAR = 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE';
 
 const SettingsScreen = () => {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const navigation = useNavigation<any>();
-  const { logout } = useAuth();
+  const { user, userData, logout } = useAuth();
+  const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -32,7 +33,7 @@ const SettingsScreen = () => {
         </Pressable>
         <Text style={styles.headerTitle}>CollegeHub</Text>
         <Pressable onPress={() => navigation.navigate('Profile')}>
-          <Image source={{ uri: COMMON_AVATAR }} style={styles.profileAvatar} />
+          <Image source={{ uri: myAvatar }} style={styles.profileAvatar} />
         </Pressable>
       </View>
 
@@ -106,9 +107,13 @@ const SettingsScreen = () => {
         <Pressable 
           style={styles.logoutCard} 
           onPress={async () => {
-            await logout();
-            Alert.alert('Logged Out', 'You have successfully logged out.');
+            try {
+              await logout();
+            } catch (err: any) {
+              Alert.alert('Logout failed', err?.message || 'Please try again.');
+            }
           }}
+          accessibilityRole="button"
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <Text style={styles.logoutIcon}>🚪</Text>

@@ -1,94 +1,65 @@
-import { NativeModules } from 'react-native';
+import { NativeModules, TurboModuleRegistry } from 'react-native';
+import { GoogleAuthProvider, signInWithCredential, signOut, UserCredential } from 'firebase/auth';
 import { auth } from '../config/firebaseConfig';
+import { isUniversityEmail, UNIVERSITY_EMAIL_HINT } from '../utils/authHelpers';
 
-// Check if native RNGoogleSignin module is actually linked in the current runtime
-const hasNativeGoogleSignin = Boolean(NativeModules?.RNGoogleSignin);
+const GOOGLE_WEB_CLIENT_ID = '182883918097-r0q0p9sfaavq4f2t3dvhtc2e8cd5t655.apps.googleusercontent.com';
+const GOOGLE_IOS_CLIENT_ID = '182883918097-u736b15ls1nuulqd7gm1d8b4f2ebeu1p.apps.googleusercontent.com';
 
-let NativeGoogleSignin: any = null;
-if (hasNativeGoogleSignin) {
+// Native Google Sign-In only exists in a development/production build, not in Expo Go.
+const hasNativeModule = Boolean(
+  NativeModules?.RNGoogleSignin || TurboModuleRegistry.get?.('RNGoogleSignin'),
+);
+
+const NativeGoogleSignin = hasNativeModule
+  ? require('@react-native-google-signin/google-signin').GoogleSignin
+  : null;
+
+if (NativeGoogleSignin) {
+  NativeGoogleSignin.configure({
+    webClientId: GOOGLE_WEB_CLIENT_ID,
+    iosClientId: GOOGLE_IOS_CLIENT_ID,
+  });
+}
+
+export const isGoogleSignInAvailable = Boolean(NativeGoogleSignin);
+
+export class GoogleSignInCancelledError extends Error {}
+
+/** Signs in with Google and Firebase. Only university accounts are accepted. */
+export const signInWithGoogle = async (): Promise<UserCredential> => {
+  if (!NativeGoogleSignin) {
+    throw new Error('Google Sign-In is not available on this build. Please use email and password.');
+  }
+
+  await NativeGoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+  const result = await NativeGoogleSignin.signIn();
+  if (result?.type === 'cancelled' || !result?.data) {
+    throw new GoogleSignInCancelledError('Google sign-in was cancelled.');
+  }
+
+  const { idToken, user } = result.data;
+  if (!isUniversityEmail(user?.email)) {
+    await NativeGoogleSignin.signOut();
+    throw new Error(UNIVERSITY_EMAIL_HINT);
+  }
+  if (!idToken) {
+    throw new Error('Google did not return a sign-in token. Please try again.');
+  }
+
+  const credential = await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+  if (!isUniversityEmail(credential.user.email)) {
+    await signOut(auth);
+    throw new Error(UNIVERSITY_EMAIL_HINT);
+  }
+  return credential;
+};
+
+export const signOutGoogle = async () => {
+  if (!NativeGoogleSignin) return;
   try {
-    const pkg = require('@react-native-google-signin/google-signin');
-    NativeGoogleSignin = pkg?.GoogleSignin || null;
-  } catch (e) {
-    NativeGoogleSignin = null;
+    await NativeGoogleSignin.signOut();
+  } catch (err) {
+    console.warn('[GoogleSignin] signOut failed:', err);
   }
-}
-
-class GoogleSigninService {
-  private isConfigured = false;
-
-  configure(options: any = {}) {
-    this.isConfigured = true;
-    if (NativeGoogleSignin && typeof NativeGoogleSignin.configure === 'function') {
-      try {
-        NativeGoogleSignin.configure(options);
-      } catch (err) {
-        console.warn('[GoogleSignin] Native configure error, falling back to Expo Go mock', err);
-      }
-    }
-  }
-
-  async hasPlayServices(options: any = {}) {
-    if (NativeGoogleSignin && typeof NativeGoogleSignin.hasPlayServices === 'function') {
-      try {
-        return await NativeGoogleSignin.hasPlayServices(options);
-      } catch (err) {
-        return true;
-      }
-    }
-    return true;
-  }
-
-  async signIn() {
-    if (NativeGoogleSignin && typeof NativeGoogleSignin.signIn === 'function') {
-      try {
-        return await NativeGoogleSignin.signIn();
-      } catch (err: any) {
-        console.warn('[GoogleSignin] Native signIn error:', err);
-        // If native module fails or is in unlinked simulator, fallback to demo mode
-        if (err?.code === '12500' || err?.message?.includes('RNGoogleSignin')) {
-          // fallback
-        } else {
-          throw err;
-        }
-      }
-    }
-
-    // Expo Go / Sandbox fallback: Return verified university student credential
-    console.log('[GoogleSignin] Running in Expo Go / Sandbox: using verified university student profile.');
-    const demoEmail = 'student.one@example.edu';
-
-    return {
-      data: {
-        idToken: 'mock-expo-go-id-token',
-        user: {
-          id: auth.currentUser?.uid || 'demo-student-uid-001',
-          name: auth.currentUser?.displayName || 'Aarav Patel',
-          email: demoEmail,
-          photo: 'https://api.dicebear.com/7.x/initials/svg?seed=AaravPatel',
-          familyName: 'Patel',
-          givenName: 'Aarav',
-        },
-      },
-    };
-  }
-
-  async signOut() {
-    if (NativeGoogleSignin && typeof NativeGoogleSignin.signOut === 'function') {
-      try {
-        await NativeGoogleSignin.signOut();
-      } catch (_) {}
-    }
-  }
-
-  async isSignedIn() {
-    if (NativeGoogleSignin && typeof NativeGoogleSignin.isSignedIn === 'function') {
-      return await NativeGoogleSignin.isSignedIn();
-    }
-    return Boolean(auth.currentUser);
-  }
-}
-
-export const GoogleSignin = new GoogleSigninService();
-export default GoogleSignin;
-
+};

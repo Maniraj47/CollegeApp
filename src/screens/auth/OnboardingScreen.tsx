@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Modal, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TextInput, Pressable, ScrollView, ActivityIndicator, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { doc, setDoc } from 'firebase/firestore';
+import { doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
 import { useAuth } from '../../hooks/useAuth';
 
@@ -38,7 +38,7 @@ const CustomSelect = ({ label, value, options, onSelect }: { label: string, valu
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Select {label}</Text>
             {options.map((opt) => (
-              <TouchableOpacity
+              <Pressable
                 key={opt}
                 style={styles.modalOption}
                 onPress={() => {
@@ -49,7 +49,7 @@ const CustomSelect = ({ label, value, options, onSelect }: { label: string, valu
                 <Text style={[styles.modalOptionText, value === opt && { color: C.primary, fontWeight: '700' }]}>
                   {opt}
                 </Text>
-              </TouchableOpacity>
+              </Pressable>
             ))}
           </View>
         </Pressable>
@@ -59,7 +59,7 @@ const CustomSelect = ({ label, value, options, onSelect }: { label: string, valu
 };
 
 const OnboardingScreen = () => {
-  const { user, userData } = useAuth();
+  const { user, userData, logout } = useAuth();
   
   const [name, setName] = useState(user?.displayName || userData?.displayName || '');
   const [regNo, setRegNo] = useState(userData?.regNo || '');
@@ -69,12 +69,13 @@ const OnboardingScreen = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Update name if it loads later
+  // Fill the name once the account or profile name arrives (it can load after mount).
+  const suggestedName = userData?.displayName || user?.displayName || '';
   useEffect(() => {
-    if (user?.displayName && !name) {
-      setName(user.displayName);
+    if (suggestedName) {
+      setName((current) => current || suggestedName);
     }
-  }, [user]);
+  }, [suggestedName]);
 
   const handleCompleteSetup = async () => {
     if (!name.trim() || !regNo.trim() || !department.trim() || !year.trim()) {
@@ -82,23 +83,31 @@ const OnboardingScreen = () => {
       return;
     }
 
+    if (!user) return;
+
     try {
       setLoading(true);
       setError('');
-      
-      const userRef = doc(firestore, 'users', user!.uid);
-      // Use setDoc with merge: true instead of updateDoc
-      // This guarantees it will create the document if it doesn't exist yet!
-      await setDoc(userRef, {
-        uid: user!.uid,
-        email: user!.email,
-        displayName: name.trim(),
-        regNo: regNo.trim().toUpperCase(),
-        department: department.trim(),
-        year: year.trim(),
-        onboardingCompleted: true,
-      }, { merge: true });
-      
+
+      const trimmedName = name.trim();
+      await setDoc(
+        doc(firestore, 'users', user.uid),
+        {
+          uid: user.uid,
+          id: user.uid,
+          email: user.email,
+          name: trimmedName,
+          displayName: trimmedName,
+          regNo: regNo.trim().toUpperCase(),
+          department,
+          year,
+          role: 'student',
+          ...(user.photoURL ? { photoUrl: user.photoURL } : {}),
+          ...(userData ? {} : { createdAt: serverTimestamp() }),
+          onboardingCompleted: true,
+        },
+        { merge: true },
+      );
       // onSnapshot listener in useAuth will automatically advance navigation
     } catch (err: any) {
       setError(err.message || 'Failed to complete setup');
@@ -154,12 +163,16 @@ const OnboardingScreen = () => {
             onSelect={setYear}
           />
 
-          <Pressable style={styles.btn} onPress={handleCompleteSetup} disabled={loading}>
+          <Pressable style={styles.btn} onPress={handleCompleteSetup} disabled={loading} accessibilityRole="button">
             {loading ? (
               <ActivityIndicator color="#fff" />
             ) : (
               <Text style={styles.btnText}>Complete Profile</Text>
             )}
+          </Pressable>
+
+          <Pressable style={styles.signOutBtn} onPress={logout} disabled={loading} accessibilityRole="button">
+            <Text style={styles.signOutText}>Use a different account</Text>
           </Pressable>
         </View>
         
@@ -175,7 +188,7 @@ const styles = StyleSheet.create({
   header: { marginBottom: 32 },
   title: { fontSize: 32, fontWeight: '800', color: C.onSurface, marginBottom: 8, letterSpacing: -0.5 },
   subtitle: { fontSize: 16, color: C.onSurfaceVariant, lineHeight: 22 },
-  errorText: { color: 'red', marginTop: 12, fontSize: 14 },
+  errorText: { color: '#dc2626', marginTop: 12, fontSize: 14, fontWeight: '500' },
   
   form: { gap: 20 },
   inputGroup: { gap: 8 },
@@ -204,6 +217,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
   },
   btnText: { color: 'white', fontSize: 16, fontWeight: '700' },
+  signOutBtn: { alignSelf: 'center', paddingVertical: 8 },
+  signOutText: { color: C.primary, fontSize: 15, fontWeight: '600' },
 
   modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'center', alignItems: 'center', padding: 24 },
   modalContent: { width: '100%', backgroundColor: 'white', borderRadius: 24, padding: 20, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 20, elevation: 10 },

@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, Pressable, Platform, Alert, Share, Modal, TextInput, KeyboardAvoidingView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, Pressable, Platform, Alert, Share, Modal, TextInput, KeyboardAvoidingView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
+import { useAuth } from '../../hooks/useAuth';
+import { avatarUrl } from '../../utils/avatar';
 
 const C = {
   background: '#f7f9fb',
@@ -23,7 +25,7 @@ const INITIAL_POLL = {
   verified: true,
   time: 'Today',
   location: 'Campus Wide',
-  avatar: 'https://api.dicebear.com/7.x/initials/svg?seed=CampusPoll',
+  avatar: avatarUrl(null, 'Campus Poll'),
   text: "Midterms next week! Where's the best spot to cram tonight? 📚☕️",
   poll: [
     { label: 'Main Library (Quiet Floor)', percent: 65, active: false },
@@ -37,6 +39,8 @@ const INITIAL_POLL = {
 
 const HomeScreen = () => {
   const navigation = useNavigation<any>();
+  const { user, userData } = useAuth();
+  const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName);
   const [poll, setPoll] = useState(INITIAL_POLL.poll);
   const [pollVotes, setPollVotes] = useState(INITIAL_POLL.votes);
   const [hasVoted, setHasVoted] = useState(false);
@@ -55,7 +59,7 @@ const HomeScreen = () => {
         verified: true,
         time: doc.data().createdAt?.toDate ? new Date(doc.data().createdAt.toDate()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent',
         location: doc.data().authorDepartment || 'Campus',
-        avatar: doc.data().authorAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${doc.data().authorName || 'User'}`,
+        avatar: avatarUrl(doc.data().authorAvatar, doc.data().authorName),
         text: doc.data().content || '',
         image: doc.data().imageUrl || null,
         likes: doc.data().likesCount || 0,
@@ -158,7 +162,7 @@ const HomeScreen = () => {
         <Text style={styles.headerTitle}>College Hub</Text>
         <Pressable style={styles.profileBtn} onPress={() => navigation.navigate('Profile')}>
           <Image
-            source={{ uri: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE' }}
+            source={{ uri: myAvatar }}
             style={styles.profileAvatar}
           />
         </Pressable>
@@ -171,7 +175,7 @@ const HomeScreen = () => {
           <View key={post.id} style={styles.card}>
             <View style={styles.cardHeader}>
               <View style={styles.cardUser}>
-                <Image source={{ uri: post.authorAvatar || post.avatar || 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE' }} style={styles.avatar} />
+                <Image source={{ uri: avatarUrl(post.authorAvatar || post.avatar, post.user) }} style={styles.avatar} />
                 <View>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                     <Text style={styles.userName}>{post.authorName || post.user || 'Student'}</Text>

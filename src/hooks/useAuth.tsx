@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useMemo, useState, useEffect } from 'react';
+import React, { createContext, use, useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import { onAuthStateChanged, signOut as fbSignOut } from 'firebase/auth';
-import { doc, onSnapshot, setDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, firestore } from '../config/firebaseConfig';
+import { signOutGoogle } from '../services/googleSignin';
 import { User as AppUser } from '../types/firebaseModels';
 
 interface AuthContextUser {
@@ -15,32 +16,13 @@ type AuthState = {
   user: AuthContextUser | null;
   userData: AppUser | null;
   loading: boolean;
-  loginAsDemoStudent: () => Promise<void>;
   logout: () => Promise<void>;
-};
-
-const DEFAULT_DEMO_USER: AppUser = {
-  id: 'demo-student-uid-001',
-  email: 'student.one@example.edu',
-  displayName: 'Aarav Patel',
-  role: 'student',
-  regNo: '21BCE1042',
-  department: 'CSE',
-  year: '3rd Year',
-  onboardingCompleted: true,
-  photoUrl: 'https://api.dicebear.com/7.x/initials/svg?seed=AaravPatel',
-  settings: {
-    notificationsEnabled: true,
-    theme: 'light',
-  },
-  createdAt: new Date() as any,
 };
 
 const AuthContext = createContext<AuthState>({
   user: null,
   userData: null,
   loading: true,
-  loginAsDemoStudent: async () => {},
   logout: async () => {},
 });
 
@@ -48,12 +30,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<AuthContextUser | null>(null);
   const [userData, setUserData] = useState<AppUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const signedInUid = useRef<string | null>(null);
 
-  // Safety timer to prevent splash screen hanging
+  // Safety timer so a slow network never leaves the splash screen hanging.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setLoading(false);
-    }, 2500);
+    const timer = setTimeout(() => setLoading(false), 2500);
     return () => clearTimeout(timer);
   }, []);
 
@@ -62,6 +43,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       auth,
       (currentUser) => {
         if (currentUser) {
+          // A new account signed in: hold the splash until its profile loads.
+          if (signedInUid.current !== currentUser.uid) {
+            signedInUid.current = currentUser.uid;
+            setLoading(true);
+          }
           setUser({
             uid: currentUser.uid,
             email: currentUser.email,
@@ -69,106 +55,49 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             photoURL: currentUser.photoURL,
           });
         } else {
-          // If we are currently using the demo student session, don't clear it
-          setUser((prev) => (prev?.uid === DEFAULT_DEMO_USER.id ? prev : null));
-          setUserData((prev) => (prev?.id === DEFAULT_DEMO_USER.id ? prev : null));
+          signedInUid.current = null;
+          setUser(null);
+          setUserData(null);
           setLoading(false);
         }
       },
       (error) => {
         console.warn('[useAuth] onAuthStateChanged error:', error);
         setLoading(false);
-      }
+      },
     );
-    return () => unsubscribeAuth();
+    return unsubscribeAuth;
   }, []);
 
+  // Load the signed-in user's profile; hold the splash until it arrives
+  // so onboarding never flashes for users who already completed it.
   useEffect(() => {
-    if (user?.uid) {
-      if (user.uid === DEFAULT_DEMO_USER.id) {
-        setUserData(DEFAULT_DEMO_USER);
+    if (!user?.uid) return;
+    const unsubscribeDoc = onSnapshot(
+      doc(firestore, 'users', user.uid),
+      (docSnap) => {
+        setUserData(docSnap.exists() ? (docSnap.data() as AppUser) : null);
         setLoading(false);
-        return;
-      }
-
-      const userDocRef = doc(firestore, 'users', user.uid);
-      const unsubscribeDoc = onSnapshot(
-        userDocRef,
-        (docSnap) => {
-          if (docSnap.exists()) {
-            setUserData(docSnap.data() as AppUser);
-          } else {
-            setUserData(null);
-          }
-          setLoading(false);
-        },
-        (error) => {
-          console.warn('[useAuth] onSnapshot error:', error);
-          setLoading(false);
-        }
-      );
-      return () => unsubscribeDoc();
-    }
+      },
+      (error) => {
+        console.warn('[useAuth] profile snapshot error:', error);
+        setLoading(false);
+      },
+    );
+    return unsubscribeDoc;
   }, [user?.uid]);
 
-  const loginAsDemoStudent = async () => {
-    setLoading(true);
-    const demoUser: AuthContextUser = {
-      uid: DEFAULT_DEMO_USER.id,
-      email: DEFAULT_DEMO_USER.email,
-      displayName: DEFAULT_DEMO_USER.displayName,
-      photoURL: DEFAULT_DEMO_USER.photoUrl,
-    };
-    setUser(demoUser);
-    setUserData(DEFAULT_DEMO_USER);
-    setLoading(false);
-
-    // Opportunistically persist demo user document into Firestore
-    try {
-      const userDocRef = doc(firestore, 'users', DEFAULT_DEMO_USER.id);
-      await setDoc(
-        userDocRef,
-        {
-          uid: DEFAULT_DEMO_USER.id,
-          id: DEFAULT_DEMO_USER.id,
-          name: DEFAULT_DEMO_USER.displayName,
-          displayName: DEFAULT_DEMO_USER.displayName,
-          email: DEFAULT_DEMO_USER.email,
-          department: DEFAULT_DEMO_USER.department,
-          year: DEFAULT_DEMO_USER.year,
-          regNo: DEFAULT_DEMO_USER.regNo,
-          onboardingCompleted: true,
-          createdAt: serverTimestamp(),
-        },
-        { merge: true }
-      );
-    } catch (e) {
-      console.warn('[useAuth] Demo user Firestore sync skipped:', e);
-    }
-  };
-
-  const logout = async () => {
-    setLoading(true);
-    try {
-      await fbSignOut(auth);
-    } catch (e) {
-      console.warn('[useAuth] Sign out error:', e);
-    }
-    setUser(null);
-    setUserData(null);
-    setLoading(false);
-  };
+  const logout = useCallback(async () => {
+    await signOutGoogle();
+    await fbSignOut(auth);
+  }, []);
 
   const value = useMemo(
-    () => ({ user, userData, loading, loginAsDemoStudent, logout }),
-    [user, userData, loading]
+    () => ({ user, userData, loading, logout }),
+    [user, userData, loading, logout],
   );
 
-  return (
-    <AuthContext.Provider value={value}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
-export const useAuth = () => useContext(AuthContext);
+export const useAuth = () => use(AuthContext);

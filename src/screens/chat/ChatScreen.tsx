@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
 import { useAuth } from '../../hooks/useAuth';
-import { REAL_FIREBASE_USERS, RealUser } from '../../constants/realUsers';
+import { avatarUrl } from '../../utils/avatar';
 
 const C = {
   background: '#f7f9fb',
@@ -21,11 +21,22 @@ const C = {
   success: '#22c55e',
 };
 
+type CampusStudent = {
+  uid: string;
+  id: string;
+  displayName: string;
+  email: string;
+  photoURL: string;
+  department: string;
+  year: string;
+  regNo: string;
+};
+
 const ChatScreen = () => {
   const navigation = useNavigation<any>();
   const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
-  const [campusStudents, setCampusStudents] = useState<RealUser[]>(REAL_FIREBASE_USERS);
+  const [campusStudents, setCampusStudents] = useState<CampusStudent[]>([]);
   const [recentMessages, setRecentMessages] = useState<any[]>([]);
 
   const myUid = user?.uid || '';
@@ -33,28 +44,24 @@ const ChatScreen = () => {
   // Sync real users from Firestore
   useEffect(() => {
     try {
-      const unsub = onSnapshot(collection(firestore, 'users'), (snap) => {
-        if (!snap.empty) {
-          const fetched = snap.docs.map((docSnap) => ({
-            uid: docSnap.id,
-            id: docSnap.id,
-            displayName: docSnap.data().displayName || docSnap.data().name || 'Student',
-            email: docSnap.data().email || '',
-            photoURL: docSnap.data().photoUrl || docSnap.data().photoURL || '',
-            department: docSnap.data().department || 'Computer Science',
-            year: docSnap.data().year || 'Student',
-            regNo: docSnap.data().regNo || '',
-          })) as RealUser[];
-
-          const merged = [...REAL_FIREBASE_USERS];
-          fetched.forEach((f) => {
-            const idx = merged.findIndex((m) => m.uid === f.uid);
-            if (idx >= 0) merged[idx] = { ...merged[idx], ...f };
-            else merged.push(f);
-          });
-          setCampusStudents(merged);
-        }
-      });
+      const unsub = onSnapshot(
+        collection(firestore, 'users'),
+        (snap) => {
+          setCampusStudents(
+            snap.docs.map((docSnap) => ({
+              uid: docSnap.id,
+              id: docSnap.id,
+              displayName: docSnap.data().displayName || docSnap.data().name || 'Student',
+              email: docSnap.data().email || '',
+              photoURL: docSnap.data().photoUrl || docSnap.data().photoURL || '',
+              department: docSnap.data().department || '',
+              year: docSnap.data().year || '',
+              regNo: docSnap.data().regNo || '',
+            })),
+          );
+        },
+        (err) => console.warn('[ChatScreen] users snapshot error:', err),
+      );
       return () => unsub();
     } catch (err) {
       console.warn('Error fetching users in ChatScreen:', err);
@@ -179,7 +186,7 @@ const ChatScreen = () => {
                       source={{
                         uri:
                           peer.photoURL ||
-                          `https://api.dicebear.com/7.x/initials/svg?seed=${peer.displayName}`,
+                          avatarUrl(null, peer.displayName),
                       }}
                       style={styles.avatar}
                     />

@@ -7,6 +7,7 @@ import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 import { firestore, storage } from '../../config/firebaseConfig';
 import { useAuth } from '../../hooks/useAuth';
+import { avatarUrl } from '../../utils/avatar';
 
 const CATEGORIES = ['Textbooks', 'Dorm Essentials', 'Tutoring Services', 'Electronics'];
 
@@ -106,7 +107,7 @@ const CreatePostScreen = () => {
         image: imageUrl,
         sellerId: user?.uid,
         sellerName: userData?.displayName || user?.displayName || 'Student',
-        sellerAvatar: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE',
+        sellerAvatar: avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName),
         createdAt: serverTimestamp(),
       });
       

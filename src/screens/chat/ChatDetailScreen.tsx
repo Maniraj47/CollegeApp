@@ -5,6 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import { collection, query, where, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
 import { useAuth } from '../../hooks/useAuth';
+import { avatarUrl } from '../../utils/avatar';
 
 const C = {
   background: '#fafbfc',
@@ -32,14 +33,14 @@ const ChatDetailScreen = ({ route }: any) => {
       id: 'default',
       recipientId: 'default',
       user: 'Student',
-      avatar: 'https://api.dicebear.com/7.x/initials/svg?seed=Student',
+      avatar: avatarUrl(null, 'Student'),
       online: true,
     },
   };
 
   const partnerId = chat.recipientId || chat.id;
   const partnerName = chat.user || chat.name || 'Student';
-  const partnerAvatar = chat.avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${partnerName}`;
+  const partnerAvatar = avatarUrl(chat.avatar, partnerName);
   const myUid = user?.uid || '';
 
   // Listen to Firestore messages between myUid and partnerId
@@ -92,7 +93,7 @@ const ChatDetailScreen = ({ route }: any) => {
     if (!text || !myUid || !partnerId) return;
 
     const myName = userData?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Student';
-    const myAvatar = userData?.photoUrl || user?.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${myName}`;
+    const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, myName);
     const threadId = [myUid, partnerId].sort().join('_');
 
     setInputText('');

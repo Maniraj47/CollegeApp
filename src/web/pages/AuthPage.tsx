@@ -5,27 +5,27 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
+  signOut,
+  sendPasswordResetEmail,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, firestore } from '../../config/firebaseConfig';
-import { REAL_FIREBASE_USERS } from '../../constants/realUsers';
-export { REAL_FIREBASE_USERS };
+import {
+  getAuthErrorMessage,
+  isUniversityEmail,
+  MIN_PASSWORD_LENGTH,
+  UNIVERSITY_EMAIL_HINT,
+} from '../../utils/authHelpers';
 
-interface AuthPageProps {
-  onSelectRealUser?: (user: any) => void;
-}
-
-export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
+export const AuthPage: React.FC = () => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [department, setDepartment] = useState('Computer Science');
-  const [year, setYear] = useState('Junior (3rd Year)');
-  const [regNo, setRegNo] = useState('');
   
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const ensureUserProfile = async (user: any, customData?: any) => {
     const userDocRef = doc(firestore, 'users', user.uid);
@@ -37,10 +37,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
         email: user.email || '',
         displayName: customData?.displayName || user.displayName || user.email?.split('@')[0] || 'Student',
         name: customData?.displayName || user.displayName || user.email?.split('@')[0] || 'Student',
-        photoUrl: user.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${user.email}`,
-        department: customData?.department || 'Computer Science',
-        year: customData?.year || '1st Year',
-        regNo: customData?.regNo || 'REG-' + Math.floor(100000 + Math.random() * 900000),
+        photoUrl: user.photoURL || '',
+        department: '',
+        year: '',
+        regNo: '',
         role: 'student',
         onboardingCompleted: true,
         createdAt: serverTimestamp(),
@@ -55,16 +55,14 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       const result = await signInWithPopup(auth, provider);
-      await ensureUserProfile(result.user);
-    } catch (err: any) {
-      console.error('Google Sign-In Error:', err);
-      if (err.code === 'auth/popup-closed-by-user') {
-        setError('Sign-in popup was closed before completing. Please try again.');
-      } else if (err.code === 'auth/popup-blocked') {
-        setError('Popup was blocked by your browser. Please allow popups for localhost:3000.');
-      } else {
-        setError(err.message || 'Failed to sign in with Google');
+      if (!isUniversityEmail(result.user.email)) {
+        await signOut(auth);
+        setError(UNIVERSITY_EMAIL_HINT);
+        return;
       }
+      await ensureUserProfile(result.user);
+    } catch (err) {
+      setError(getAuthErrorMessage(err, 'Google sign-in failed. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -77,44 +75,55 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
       return;
     }
 
+    if (isSignUp) {
+      if (!fullName.trim()) {
+        setError('Please provide your full name.');
+        return;
+      }
+      if (!isUniversityEmail(email)) {
+        setError(UNIVERSITY_EMAIL_HINT);
+        return;
+      }
+      if (password.length < MIN_PASSWORD_LENGTH) {
+        setError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+        return;
+      }
+    }
+
     try {
       setLoading(true);
       setError(null);
+      setNotice(null);
 
       if (isSignUp) {
-        if (!fullName.trim()) {
-          setError('Please provide your full name.');
-          setLoading(false);
-          return;
-        }
 
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateProfile(cred.user, {
           displayName: fullName.trim(),
         });
-        await ensureUserProfile(cred.user, {
-          displayName: fullName.trim(),
-          department,
-          year,
-          regNo: regNo.trim() || undefined,
-        });
+        await ensureUserProfile(cred.user, { displayName: fullName.trim() });
       } else {
         const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
         await ensureUserProfile(cred.user);
       }
-    } catch (err: any) {
-      console.error('Auth error:', err);
-      let msg = err.message;
-      if (err.code === 'auth/operation-not-allowed') {
-        msg = 'Email/Password login is not enabled in Firebase Console for this project. Please click "Continue with Google" or choose a real account below.';
-      } else if (err.code === 'auth/invalid-credential' || err.code === 'auth/user-not-found' || err.code === 'auth/wrong-password') {
-        msg = 'Invalid email or password. Please use "Continue with Google" or select your account below.';
-      } else if (err.code === 'auth/email-already-in-use') {
-        msg = 'This email is already registered. Please sign in instead.';
-      }
-      setError(msg);
+    } catch (err) {
+      setError(getAuthErrorMessage(err, 'Authentication failed. Please try again.'));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      setError('Enter your email above, then click "Forgot password?".');
+      return;
+    }
+    try {
+      setError(null);
+      await sendPasswordResetEmail(auth, email.trim());
+      setNotice(`If an account exists for ${email.trim()}, a password reset link has been sent.`);
+    } catch (err) {
+      setError(getAuthErrorMessage(err, 'Could not send reset email. Please try again.'));
     }
   };
 
@@ -159,69 +168,10 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
               College Hub
             </h1>
             <p style={{ fontSize: '13px', color: '#64748b', fontWeight: 500 }}>
-              Real User Authentication Portal
+              Your campus network
             </p>
           </div>
         </div>
-
-        {/* Real Users Quick-Access Card */}
-        {onSelectRealUser && (
-          <div style={{
-            backgroundColor: '#f8fafc',
-            border: '1px solid #e2e8f0',
-            borderRadius: '16px',
-            padding: '16px',
-            marginBottom: '20px',
-          }}>
-            <div style={{ fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>👥</span> Real Registered Firebase Users (1-Click Login):
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {REAL_FIREBASE_USERS.map((ru) => (
-                <button
-                  key={ru.uid}
-                  type="button"
-                  onClick={() => onSelectRealUser(ru)}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid #cbd5e1',
-                    backgroundColor: '#ffffff',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    transition: 'all 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = '#4f46e5';
-                    e.currentTarget.style.boxShadow = '0 2px 8px rgba(79, 70, 229, 0.15)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = '#cbd5e1';
-                    e.currentTarget.style.boxShadow = 'none';
-                  }}
-                >
-                  <img
-                    src={ru.photoURL}
-                    alt={ru.displayName}
-                    style={{ width: '36px', height: '36px', borderRadius: '50%', objectFit: 'cover' }}
-                  />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {ru.displayName}
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {ru.department} • {ru.email}
-                    </div>
-                  </div>
-                  <span style={{ fontSize: '12px', color: '#4f46e5', fontWeight: 700 }}>Log In →</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* Tab Switcher: Sign In vs Sign Up */}
         <div style={{
@@ -233,7 +183,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
         }}>
           <button
             type="button"
-            onClick={() => { setIsSignUp(false); setError(null); }}
+            onClick={() => { setIsSignUp(false); setError(null); setNotice(null); }}
             style={{
               flex: 1,
               padding: '9px 0',
@@ -248,11 +198,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
               transition: 'all 0.15s ease',
             }}
           >
-            Google / Email Sign In
+            Sign In
           </button>
           <button
             type="button"
-            onClick={() => { setIsSignUp(true); setError(null); }}
+            onClick={() => { setIsSignUp(true); setError(null); setNotice(null); }}
             style={{
               flex: 1,
               padding: '9px 0',
@@ -267,7 +217,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
               transition: 'all 0.15s ease',
             }}
           >
-            Register New User
+            Create Account
           </button>
         </div>
 
@@ -287,7 +237,22 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
           </div>
         )}
 
-        {/* Google One-Click Sign In */}
+        {notice && (
+          <div style={{
+            backgroundColor: '#f0fdf4',
+            border: '1px solid #bbf7d0',
+            color: '#166534',
+            padding: '12px 16px',
+            borderRadius: '10px',
+            fontSize: '13px',
+            marginBottom: '16px',
+            lineHeight: 1.4,
+          }}>
+            {notice}
+          </div>
+        )}
+
+        {/* Google Sign In */}
         <button
           type="button"
           onClick={handleGoogleSignIn}
@@ -313,7 +278,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = '#ffffff')}
         >
           <span style={{ fontSize: '18px' }}>🌐</span>
-          <span>{loading ? 'Connecting...' : 'Continue with Google Account'}</span>
+          <span>{loading ? 'Connecting...' : 'Continue with Google'}</span>
         </button>
 
         <div style={{
@@ -338,7 +303,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
               </label>
               <input
                 type="text"
-                placeholder="e.g. Mani Raj"
+                placeholder="e.g. Jane Doe"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 required
@@ -361,7 +326,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
             </label>
             <input
               type="email"
-              placeholder="e.g. user@gmail.com"
+              placeholder="student@university.edu"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -387,7 +353,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={6}
+              minLength={MIN_PASSWORD_LENGTH}
+              autoComplete={isSignUp ? 'new-password' : 'current-password'}
               style={{
                 width: '100%',
                 height: '40px',
@@ -399,6 +366,26 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
               }}
             />
           </div>
+
+          {!isSignUp && (
+            <button
+              type="button"
+              onClick={handleForgotPassword}
+              disabled={loading}
+              style={{
+                alignSelf: 'flex-end',
+                background: 'none',
+                border: 'none',
+                color: '#4f46e5',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                padding: 0,
+              }}
+            >
+              Forgot password?
+            </button>
+          )}
 
           <button
             type="submit"
@@ -418,7 +405,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onSelectRealUser }) => {
               transition: 'all 0.15s ease',
             }}
           >
-            {loading ? 'Please wait...' : isSignUp ? 'Register Account' : 'Sign In'}
+            {loading ? 'Please wait...' : isSignUp ? 'Create Account' : 'Sign In'}
           </button>
         </form>
       </div>

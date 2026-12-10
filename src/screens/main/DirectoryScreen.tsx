@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
+import { useAuth } from '../../hooks/useAuth';
+import { avatarUrl } from '../../utils/avatar';
 
 const C = {
   background: '#f7f9fb',
@@ -21,6 +23,8 @@ const C = {
 
 const DirectoryScreen = () => {
   const navigation = useNavigation<any>();
+  const { user, userData } = useAuth();
+  const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName);
   const [students, setStudents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -35,8 +39,8 @@ const DirectoryScreen = () => {
         studentId: doc.data().regNo || 'Verified',
         email: doc.data().email || '',
         verified: true,
-        action: 'Connect',
-        avatar: doc.data().photoUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${doc.data().displayName || 'Student'}`,
+        action: 'Message',
+        avatar: avatarUrl(doc.data().photoUrl, doc.data().displayName),
       }));
       setStudents(realUsers);
       setLoading(false);
@@ -53,11 +57,15 @@ const DirectoryScreen = () => {
       setStudents(prev => prev.map(s => s.id === id ? { ...s, action: 'Request Sent' } : s));
     } else if (action === 'Message') {
       const student = students.find(s => s.id === id);
-      navigation.navigate('ChatDetail', { chat: { name: student?.name || 'Student' } });
+      if (!student) return;
+      navigation.navigate('ChatDetail', {
+        chat: { id: student.id, recipientId: student.id, name: student.name, avatar: student.avatar },
+      });
     }
   };
 
   const filteredStudents = students.filter(student => {
+    if (student.id === user?.uid) return false;
     const name = student.name || '';
     const email = student.email || '';
     const major = student.major || '';
@@ -71,9 +79,9 @@ const DirectoryScreen = () => {
     
     let matchesFilter = true;
     if (activeFilter === 'Engineering') {
-      matchesFilter = ['Computer Science', 'Mechanical Engineering'].includes(student.major);
-    } else if (activeFilter === 'Arts & Science') {
-      matchesFilter = ['Graphic Design', 'Business Administration'].includes(student.major);
+      matchesFilter = ['CSE', 'ECE', 'EEE'].includes(student.major);
+    } else if (activeFilter === 'Bio-Tech') {
+      matchesFilter = student.major === 'BIO-TECH';
     }
     
     return matchesSearch && matchesFilter;
@@ -81,12 +89,10 @@ const DirectoryScreen = () => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.header}>
-        <Pressable style={styles.iconBtn} onPress={() => Alert.alert('Friend Requests', 'Sarah T. and 2 others want to connect with you.')}>
-          <Text style={styles.iconTxt}>🔔</Text>
-        </Pressable>
+        <View style={styles.iconBtn} />
         <Text style={styles.headerTitle}>College Hub</Text>
         <Pressable style={styles.profileBtn} onPress={() => navigation.navigate('Profile')}>
-          <Image source={{ uri: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE' }} style={styles.profileAvatar} />
+          <Image source={{ uri: myAvatar }} style={styles.profileAvatar} />
         </Pressable>
       </View>
 
@@ -120,10 +126,10 @@ const DirectoryScreen = () => {
               <Text style={[styles.filterChipText, activeFilter === 'Engineering' && styles.filterChipTextActive]}>Engineering</Text>
             </Pressable>
             <Pressable 
-              style={[styles.filterChip, activeFilter === 'Arts & Science' && styles.filterChipActive]}
-              onPress={() => setActiveFilter('Arts & Science')}
+              style={[styles.filterChip, activeFilter === 'Bio-Tech' && styles.filterChipActive]}
+              onPress={() => setActiveFilter('Bio-Tech')}
             >
-              <Text style={[styles.filterChipText, activeFilter === 'Arts & Science' && styles.filterChipTextActive]}>Arts & Science</Text>
+              <Text style={[styles.filterChipText, activeFilter === 'Bio-Tech' && styles.filterChipTextActive]}>Bio-Tech</Text>
             </Pressable>
           </ScrollView>
         </View>

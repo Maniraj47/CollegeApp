@@ -8,14 +8,25 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
-import { REAL_FIREBASE_USERS, RealUser } from '../../constants/realUsers';
+type CampusUser = {
+  uid: string;
+  id: string;
+  displayName: string;
+  name: string;
+  email: string;
+  photoURL: string;
+  photoUrl: string;
+  department: string;
+  year: string;
+  regNo: string;
+  role: string;
+};
 
 interface MessagesPageProps {
   searchQuery: string;
   user: any;
   userData: any;
   activeChatTarget?: { userId: string; userName: string; userAvatar?: string } | null;
-  onSwitchUser?: (user: any) => void;
 }
 
 export const MessagesPage: React.FC<MessagesPageProps> = ({
@@ -23,11 +34,10 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
   user,
   userData,
   activeChatTarget,
-  onSwitchUser,
 }) => {
   const [messages, setMessages] = useState<any[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(true);
-  const [campusUsers, setCampusUsers] = useState<RealUser[]>(REAL_FIREBASE_USERS);
+  const [campusUsers, setCampusUsers] = useState<CampusUser[]>([]);
   const [localSearch, setLocalSearch] = useState('');
   const [inputVal, setInputVal] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -67,36 +77,24 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
       const unsubscribe = onSnapshot(
         collection(firestore, 'users'),
         (snapshot) => {
-          if (!snapshot.empty) {
-            const fetched = snapshot.docs.map((d) => ({
-              uid: d.id,
-              id: d.id,
-              displayName: d.data().displayName || d.data().name || 'Student',
-              name: d.data().displayName || d.data().name || 'Student',
-              email: d.data().email || '',
-              photoURL: d.data().photoUrl || d.data().photoURL || '',
-              photoUrl: d.data().photoUrl || d.data().photoURL || '',
-              department: d.data().department || 'General Studies',
-              year: d.data().year || 'Student',
-              regNo: d.data().regNo || '',
-              role: d.data().role || 'student',
-            })) as RealUser[];
+          const fetched = snapshot.docs.map((d) => ({
+            uid: d.id,
+            id: d.id,
+            displayName: d.data().displayName || d.data().name || 'Student',
+            name: d.data().displayName || d.data().name || 'Student',
+            email: d.data().email || '',
+            photoURL: d.data().photoUrl || d.data().photoURL || '',
+            photoUrl: d.data().photoUrl || d.data().photoURL || '',
+            department: d.data().department || 'General Studies',
+            year: d.data().year || 'Student',
+            regNo: d.data().regNo || '',
+            role: d.data().role || 'student',
+          })) as CampusUser[];
 
-            // Merge with REAL_FIREBASE_USERS to guarantee no real accounts are dropped
-            const merged = [...REAL_FIREBASE_USERS];
-            fetched.forEach((f) => {
-              const idx = merged.findIndex((m) => m.uid === f.uid);
-              if (idx >= 0) {
-                merged[idx] = { ...merged[idx], ...f };
-              } else {
-                merged.push(f);
-              }
-            });
-            setCampusUsers(merged);
-          }
+          setCampusUsers(fetched);
         },
         (err) => {
-          console.warn('[Messages] Users snapshot fallback:', err);
+          console.warn('[Messages] Users snapshot error:', err);
         }
       );
       return () => unsubscribe();
@@ -126,47 +124,39 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
 
   // Real-time Firestore sync of messages involving current user
   useEffect(() => {
-    if (!myUid) {
-      setLoadingMessages(false);
-      return;
-    }
+    if (!myUid) return;
 
-    try {
-      // NOTE: We omit orderBy('createdAt', 'asc') in Firestore query to avoid requiring composite indexes!
-      const q = query(
-        collection(firestore, 'messages'),
-        where('participants', 'array-contains', myUid)
-      );
+    // NOTE: We omit orderBy('createdAt', 'asc') in Firestore query to avoid requiring composite indexes!
+    const q = query(
+      collection(firestore, 'messages'),
+      where('participants', 'array-contains', myUid)
+    );
 
-      const unsubscribe = onSnapshot(
-        q,
-        (snapshot) => {
-          const fetched: any[] = snapshot.docs.map((docSnap) => ({
-            id: docSnap.id,
-            ...(docSnap.data() as any),
-          }));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const fetched: any[] = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as any),
+        }));
 
-          // Sort ascending in memory by createdAt
-          fetched.sort((a, b) => {
-            const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : (a._localTimestamp || 0));
-            const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : (b._localTimestamp || 0));
-            return timeA - timeB;
-          });
+        // Sort ascending in memory by createdAt
+        fetched.sort((a, b) => {
+          const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : (a._localTimestamp || 0));
+          const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : (b._localTimestamp || 0));
+          return timeA - timeB;
+        });
 
-          setMessages(fetched);
-          setLoadingMessages(false);
-        },
-        (err) => {
-          console.warn('[Messages] Firestore messages query notice:', err);
-          setLoadingMessages(false);
-        }
-      );
+        setMessages(fetched);
+        setLoadingMessages(false);
+      },
+      (err) => {
+        console.warn('[Messages] Firestore messages query notice:', err);
+        setLoadingMessages(false);
+      }
+    );
 
-      return () => unsubscribe();
-    } catch (e) {
-      console.warn('[Messages] Error initializing messages query:', e);
-      setLoadingMessages(false);
-    }
+    return () => unsubscribe();
   }, [myUid]);
 
   // Map messages to conversation channels
@@ -282,7 +272,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
   return (
     <div className="fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       
-      {/* Account Switching Banner for Seamless Testing */}
+      {/* Signed-in user banner */}
       {otherUsers.length > 0 && (
         <div style={{
           backgroundColor: '#eff6ff',
@@ -302,40 +292,6 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
             </span>
           </div>
 
-          {onSwitchUser && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '12px', color: '#3b82f6', fontWeight: 600 }}>Test instant reply:</span>
-              {otherUsers.map((ou) => (
-                <button
-                  key={ou.uid}
-                  type="button"
-                  onClick={() => onSwitchUser(ou)}
-                  style={{
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #3b82f6',
-                    color: '#2563eb',
-                    padding: '5px 12px',
-                    borderRadius: 'var(--radius-full)',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    boxShadow: 'var(--shadow-sm)',
-                    transition: 'all 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = '#2563eb';
-                    e.currentTarget.style.color = '#ffffff';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = '#ffffff';
-                    e.currentTarget.style.color = '#2563eb';
-                  }}
-                >
-                  Switch to {ou.displayName} ⇄
-                </button>
-              ))}
-            </div>
-          )}
         </div>
       )}
 
@@ -637,7 +593,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                 gap: '14px',
                 backgroundColor: '#f8fafc',
               }}>
-                {loadingMessages ? (
+                {myUid && loadingMessages ? (
                   <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)' }}>
                     Loading messages...
                   </div>

@@ -1,5 +1,4 @@
 import React from 'react';
-import { REAL_FIREBASE_USERS } from '../../constants/realUsers';
 
 export type WebTab = 'dashboard' | 'marketplace' | 'directory' | 'messages' | 'profile';
 
@@ -9,15 +8,14 @@ interface SidebarProps {
   user: any;
   userData?: any;
   onLogout?: () => void;
-  onSwitchUser?: (user: any) => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user, userData, onLogout, onSwitchUser }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user, userData, onLogout }) => {
   const navItems: { id: WebTab; label: string; icon: string; count?: number }[] = [
     { id: 'dashboard', label: 'Campus Feed', icon: '🏛️' },
     { id: 'marketplace', label: 'Marketplace', icon: '🛍️' },
     { id: 'directory', label: 'Student Directory', icon: '👥' },
-    { id: 'messages', label: 'Messages', icon: '💬', count: 3 },
+    { id: 'messages', label: 'Messages', icon: '💬' },
     { id: 'profile', label: 'My Profile', icon: '👤' },
   ];
 
@@ -99,6 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
           const isActive = currentTab === item.id;
           return (
             <button
+              type="button"
               key={item.id}
               onClick={() => onSelectTab(item.id)}
               style={{
@@ -127,7 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
             >
               <span style={{ fontSize: '18px' }}>{item.icon}</span>
               <span style={{ flex: 1 }}>{item.label}</span>
-              {item.count && (
+              {item.count ? (
                 <span style={{
                   backgroundColor: isActive ? 'rgba(255, 255, 255, 0.25)' : 'var(--primary)',
                   color: '#FFFFFF',
@@ -138,7 +137,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
                 }}>
                   {item.count}
                 </span>
-              )}
+              ) : null}
             </button>
           );
         })}
@@ -159,6 +158,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
           Need academic help or campus emergency assistance?
         </p>
         <button
+          type="button"
           onClick={() => alert('Campus Helpline: +1 (800) 555-CAMPUS\nIT Desk: support@college.edu')}
           style={{
             background: 'rgba(255, 255, 255, 0.1)',
@@ -175,49 +175,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
           📞 View Helplines
         </button>
       </div>
-
-      {/* Switch Account for Testing */}
-      {onSwitchUser && (
-        <div style={{
-          padding: '10px 16px',
-          borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-          backgroundColor: 'rgba(255, 255, 255, 0.03)',
-        }}>
-          {REAL_FIREBASE_USERS.filter(u => u.uid !== (user?.uid || user?.id)).map(ou => (
-            <button
-              key={ou.uid}
-              type="button"
-              onClick={() => onSwitchUser(ou)}
-              style={{
-                width: '100%',
-                padding: '7px 12px',
-                borderRadius: 'var(--radius-sm)',
-                backgroundColor: 'rgba(79, 70, 229, 0.15)',
-                border: '1px solid rgba(99, 102, 241, 0.3)',
-                color: '#a5b4fc',
-                fontSize: '11px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                transition: 'all 0.15s ease',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.backgroundColor = 'rgba(79, 70, 229, 0.3)';
-                e.currentTarget.style.color = '#ffffff';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.backgroundColor = 'rgba(79, 70, 229, 0.15)';
-                e.currentTarget.style.color = '#a5b4fc';
-              }}
-            >
-              <span>⇄ Switch to {ou.displayName.split(' ')[0]}</span>
-              <span style={{ fontSize: '10px', opacity: 0.8 }}>Test Reply</span>
-            </button>
-          ))}
-        </div>
-      )}
 
       {/* Bottom Profile info */}
       <div style={{
@@ -263,6 +220,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
 
         {onLogout && (
           <button
+            type="button"
             onClick={onLogout}
             title="Sign Out"
             style={{

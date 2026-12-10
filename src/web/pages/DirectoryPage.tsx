@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
-import { REAL_FIREBASE_USERS } from '../../constants/realUsers';
 
 interface DirectoryPageProps {
   searchQuery: string;
@@ -15,7 +14,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
   onInitiateChat,
 }) => {
   const [activeFilter, setActiveFilter] = useState('All');
-  const [users, setUsers] = useState<any[]>(REAL_FIREBASE_USERS);
+  const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
   // Sync real registered users from Firestore 'users' collection
@@ -24,39 +23,23 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
       const unsubscribe = onSnapshot(
         collection(firestore, 'users'),
         (snapshot) => {
-          if (!snapshot.empty) {
-            const fetched = snapshot.docs.map((docSnap) => ({
+          setUsers(
+            snapshot.docs.map((docSnap) => ({
               id: docSnap.id,
               uid: docSnap.id,
               ...docSnap.data(),
-            }));
-
-            // Merge with REAL_FIREBASE_USERS to guarantee no real accounts are dropped
-            const merged = [...REAL_FIREBASE_USERS];
-            fetched.forEach((f: any) => {
-              const idx = merged.findIndex((m) => m.uid === f.id || m.uid === f.uid);
-              if (idx >= 0) {
-                merged[idx] = { ...merged[idx], ...f };
-              } else {
-                merged.push(f);
-              }
-            });
-            setUsers(merged);
-          } else {
-            setUsers(REAL_FIREBASE_USERS);
-          }
+            })),
+          );
           setLoading(false);
         },
         (err) => {
-          console.warn('[Directory] Error fetching users, using fallback:', err);
-          setUsers(REAL_FIREBASE_USERS);
+          console.warn('[Directory] Error fetching users:', err);
           setLoading(false);
         }
       );
       return () => unsubscribe();
     } catch (e) {
       console.warn('[Directory] Failed to listen to users:', e);
-      setUsers(REAL_FIREBASE_USERS);
       setLoading(false);
     }
   }, []);
@@ -101,6 +84,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
             const isActive = activeFilter === tab;
             return (
               <button
+                type="button"
                 key={tab}
                 onClick={() => setActiveFilter(tab)}
                 style={{
@@ -249,6 +233,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                 }}>
                   {!isSelf && onInitiateChat ? (
                     <button
+                      type="button"
                       onClick={() => onInitiateChat(person.id, displayName, avatarUrl)}
                       className="btn btn-primary btn-sm"
                       style={{ width: '100%' }}

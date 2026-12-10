@@ -1,246 +1,308 @@
-import React from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator } from 'react-native';
+import React, { useState } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  ScrollView,
+  ActivityIndicator,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { GoogleSignin } from '../../services/googleSignin';
-import { GoogleAuthProvider, signInWithCredential } from 'firebase/auth';
-import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, firestore } from '../../config/firebaseConfig';
-import { useAuth } from '../../hooks/useAuth';
-
-GoogleSignin.configure({
-  webClientId: '182883918097-r0q0p9sfaavq4f2t3dvhtc2e8cd5t655.apps.googleusercontent.com', 
-  iosClientId: '182883918097-u736b15ls1nuulqd7gm1d8b4f2ebeu1p.apps.googleusercontent.com',
-});
+import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../../config/firebaseConfig';
+import {
+  GoogleSignInCancelledError,
+  isGoogleSignInAvailable,
+  signInWithGoogle,
+} from '../../services/googleSignin';
+import { getAuthErrorMessage, isValidEmail } from '../../utils/authHelpers';
 
 const C = {
   background: '#f7f9fb',
   surfaceLowest: '#ffffff',
   surfaceContainer: '#edf2f7',
   primary: '#003ec7',
-  primaryDark: '#00298a',
   onSurface: '#191c1e',
   onSurfaceVariant: '#434656',
+  outline: '#737688',
   outlineVariant: '#c3c5d9',
-  accent: '#0284c7',
+  error: '#dc2626',
 };
 
-const LoginScreen = ({ navigation }: any) => {
-  const { loginAsDemoStudent } = useAuth();
-  const [loading, setLoading] = React.useState(false);
-  const [demoLoading, setDemoLoading] = React.useState(false);
-  const [error, setError] = React.useState('');
+type Busy = 'email' | 'google' | 'reset' | null;
 
-  const handleDemoLogin = async () => {
+const LoginScreen = ({ navigation }: any) => {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [error, setError] = useState('');
+
+  const handleEmailLogin = async () => {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setError('Please enter your email and password.');
+      return;
+    }
+    if (!isValidEmail(trimmedEmail)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
     try {
-      setDemoLoading(true);
+      setBusy('email');
       setError('');
-      await loginAsDemoStudent();
-    } catch (err: any) {
-      setError(err?.message || 'Demo login failed');
+      await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      // useAuth picks up the new session and switches screens.
+    } catch (err) {
+      setError(getAuthErrorMessage(err, 'Sign in failed. Please try again.'));
     } finally {
-      setDemoLoading(false);
+      setBusy(null);
     }
   };
 
   const handleGoogleLogin = async () => {
     try {
-      setLoading(true);
+      setBusy('google');
       setError('');
-      
-      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
-      
-      const signInResult = await GoogleSignin.signIn();
-      const email = signInResult.data?.user?.email || '';
-
-      // Allow .edu emails or saveetha.com emails
-      if (!email.toLowerCase().endsWith('.edu') && !email.toLowerCase().endsWith('@saveetha.com')) {
-        await GoogleSignin.signOut();
-        throw new Error('Please use a valid university email (.edu or @saveetha.com).');
+      await signInWithGoogle();
+    } catch (err) {
+      if (!(err instanceof GoogleSignInCancelledError)) {
+        setError(getAuthErrorMessage(err, 'Google sign-in failed. Please try again.'));
       }
-
-      const idToken = signInResult.data?.idToken;
-      if (!idToken) {
-        throw new Error('No ID token found');
-      }
-
-      // If running in Expo Go sandbox/mock mode, activate demo university student session immediately
-      if (idToken === 'mock-expo-go-id-token') {
-        await loginAsDemoStudent();
-        return;
-      }
-
-      // Standalone / Native build: Firebase credential sign-in
-      const googleCredential = GoogleAuthProvider.credential(idToken);
-      const userCredential = await signInWithCredential(auth, googleCredential);
-      const uid = userCredential.user.uid;
-      const displayName = userCredential.user.displayName || 'University Student';
-      const userEmail = userCredential.user.email || '';
-
-      // Check if this is a new user and create a Firestore document if so
-      const userDocRef = doc(firestore, 'users', uid);
-      const userDoc = await getDoc(userDocRef);
-      
-      if (!userDoc.exists()) {
-        await setDoc(userDocRef, {
-          uid,
-          name: displayName,
-          displayName,
-          email: userEmail,
-          onboardingCompleted: true,
-          createdAt: serverTimestamp(),
-        }, { merge: true });
-      }
-    } catch (err: any) {
-      console.warn('[LoginScreen] handleGoogleLogin error:', err);
-      // In Expo Go, offer smooth demo fallback if native flow fails
-      setError(err?.message || 'Google Login failed. Tap Demo Preview to continue.');
     } finally {
-      setLoading(false);
+      setBusy(null);
     }
   };
 
+  const handleForgotPassword = async () => {
+    const trimmedEmail = email.trim();
+    if (!isValidEmail(trimmedEmail)) {
+      setError('Enter your account email above, then tap "Forgot password?".');
+      return;
+    }
+    try {
+      setBusy('reset');
+      setError('');
+      await sendPasswordResetEmail(auth, trimmedEmail);
+      Alert.alert(
+        'Check your inbox',
+        `If an account exists for ${trimmedEmail}, a password reset link has been sent.`,
+      );
+    } catch (err) {
+      setError(getAuthErrorMessage(err, 'Could not send reset email. Please try again.'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const isBusy = busy !== null;
+
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        
-        <View style={styles.logoContainer}>
-          <View style={styles.logoIcon}><Text style={styles.logoIconText}>🎓</Text></View>
-          <Text style={styles.logoText}>College Hub</Text>
-        </View>
-
-        <View style={styles.header}>
-          <Text style={styles.title}>Welcome to College Hub</Text>
-          <Text style={styles.subtitle}>Sign in with your university account to connect with your campus.</Text>
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        </View>
-
-        <View style={styles.form}>
-          <Pressable 
-            style={[styles.googleBtn, loading && styles.btnDisabled]} 
-            onPress={handleGoogleLogin} 
-            disabled={loading || demoLoading}
-          >
-            {loading ? (
-              <ActivityIndicator color={C.primary} style={{ marginRight: 8 }} />
-            ) : (
-              <Text style={styles.googleIcon}>G</Text>
-            )}
-            <Text style={styles.googleBtnText}>
-              {loading ? 'Connecting...' : 'Sign in with Google'}
-            </Text>
-          </Pressable>
-
-          <View style={styles.dividerRow}>
-            <View style={styles.dividerLine} />
-            <Text style={styles.dividerText}>OR EXPO GO PREVIEW</Text>
-            <View style={styles.dividerLine} />
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+          <View style={styles.logoContainer}>
+            <View style={styles.logoIcon}><Text style={styles.logoIconText}>🎓</Text></View>
+            <Text style={styles.logoText}>College Hub</Text>
           </View>
 
-          {/* Quick 1-Tap Student Demo Button */}
-          <Pressable 
-            style={[styles.demoBtn, demoLoading && styles.btnDisabled]} 
-            onPress={handleDemoLogin} 
-            disabled={loading || demoLoading}
-          >
-            <View style={styles.demoIconWrap}>
-              <Text style={styles.demoBtnIcon}>⚡</Text>
+          <View style={styles.header}>
+            <Text style={styles.title}>Welcome back</Text>
+            <Text style={styles.subtitle}>Sign in with your university account to connect with your campus.</Text>
+          </View>
+
+          <View style={styles.form}>
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>University Email</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="student@university.edu"
+                placeholderTextColor={C.outlineVariant}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="email"
+                textContentType="emailAddress"
+                returnKeyType="next"
+                value={email}
+                onChangeText={setEmail}
+                editable={!isBusy}
+                accessibilityLabel="University email"
+              />
             </View>
-            <View style={styles.demoBtnContent}>
-              <View style={styles.demoTitleRow}>
-                <Text style={styles.demoBtnTitle}>Instant Student Demo Login</Text>
-                <View style={styles.badge}><Text style={styles.badgeText}>1-TAP</Text></View>
+
+            <View style={styles.inputGroup}>
+              <Text style={styles.label}>Password</Text>
+              <View style={styles.passwordRow}>
+                <TextInput
+                  style={[styles.input, styles.passwordInput]}
+                  placeholder="Enter your password"
+                  placeholderTextColor={C.outlineVariant}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoComplete="password"
+                  textContentType="password"
+                  returnKeyType="go"
+                  onSubmitEditing={handleEmailLogin}
+                  value={password}
+                  onChangeText={setPassword}
+                  editable={!isBusy}
+                  accessibilityLabel="Password"
+                />
+                <Pressable
+                  style={styles.showBtn}
+                  onPress={() => setShowPassword((v) => !v)}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <Text style={styles.showBtnText}>{showPassword ? 'Hide' : 'Show'}</Text>
+                </Pressable>
               </View>
-              <Text style={styles.demoBtnSub}>
-                {demoLoading ? 'Loading campus preview...' : 'Explore feed, directory, marketplace & chat'}
-              </Text>
             </View>
-          </Pressable>
 
-          <View style={styles.registerRow}>
-            <Text style={styles.registerPrompt}>Don't have an account? </Text>
-            <Pressable onPress={() => navigation?.navigate('Register')}>
-              <Text style={styles.registerLink}>Sign up</Text>
+            <Pressable
+              style={styles.forgotBtn}
+              onPress={handleForgotPassword}
+              disabled={isBusy}
+              accessibilityRole="button"
+            >
+              <Text style={styles.forgotText}>
+                {busy === 'reset' ? 'Sending reset link...' : 'Forgot password?'}
+              </Text>
             </Pressable>
-          </View>
-        </View>
 
-      </ScrollView>
+            {error ? (
+              <Text style={styles.errorText} accessibilityLiveRegion="polite">{error}</Text>
+            ) : null}
+
+            <Pressable
+              style={[styles.primaryBtn, isBusy && styles.btnDisabled]}
+              onPress={handleEmailLogin}
+              disabled={isBusy}
+              accessibilityRole="button"
+            >
+              {busy === 'email' ? (
+                <ActivityIndicator color="#ffffff" />
+              ) : (
+                <Text style={styles.primaryBtnText}>Sign In</Text>
+              )}
+            </Pressable>
+
+            {isGoogleSignInAvailable && (
+              <>
+                <View style={styles.dividerRow}>
+                  <View style={styles.dividerLine} />
+                  <Text style={styles.dividerText}>OR</Text>
+                  <View style={styles.dividerLine} />
+                </View>
+
+                <Pressable
+                  style={[styles.googleBtn, isBusy && styles.btnDisabled]}
+                  onPress={handleGoogleLogin}
+                  disabled={isBusy}
+                  accessibilityRole="button"
+                >
+                  {busy === 'google' ? (
+                    <ActivityIndicator color={C.primary} style={styles.googleSpinner} />
+                  ) : (
+                    <Text style={styles.googleIcon}>G</Text>
+                  )}
+                  <Text style={styles.googleBtnText}>Continue with Google</Text>
+                </Pressable>
+              </>
+            )}
+
+            <View style={styles.registerRow}>
+              <Text style={styles.registerPrompt}>Don't have an account? </Text>
+              <Pressable onPress={() => navigation.navigate('Register')} disabled={isBusy}>
+                <Text style={styles.registerLink}>Sign up</Text>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: C.background },
+  flex: { flex: 1 },
   scrollContent: { flexGrow: 1, paddingHorizontal: 24, justifyContent: 'center', paddingVertical: 32 },
-  
-  logoContainer: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 36 },
+
+  logoContainer: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 32 },
   logoIcon: { width: 48, height: 48, backgroundColor: C.primary, borderRadius: 14, justifyContent: 'center', alignItems: 'center' },
   logoIconText: { fontSize: 24 },
   logoText: { fontSize: 26, fontWeight: '800', color: C.primary },
-  
-  header: { marginBottom: 28 },
+
+  header: { marginBottom: 24 },
   title: { fontSize: 32, fontWeight: '800', color: C.onSurface, marginBottom: 8, letterSpacing: -0.5 },
   subtitle: { fontSize: 16, color: C.onSurfaceVariant, lineHeight: 22 },
-  errorText: { color: '#dc2626', marginTop: 12, fontSize: 14, fontWeight: '500' },
-  
-  form: { gap: 16, marginTop: 8 },
-  
-  googleBtn: { 
-    backgroundColor: C.surfaceLowest, 
-    height: 56, 
-    borderRadius: 28, 
-    flexDirection: 'row', 
-    justifyContent: 'center', 
-    alignItems: 'center', 
-    shadowColor: 'rgba(0,0,0,0.08)', 
-    shadowOpacity: 1, 
-    shadowRadius: 8, 
-    shadowOffset: { width: 0, height: 2 }, 
-    borderWidth: 1, 
-    borderColor: C.outlineVariant 
+
+  form: { gap: 14 },
+  inputGroup: { gap: 6 },
+  label: { fontSize: 13, fontWeight: '600', color: C.onSurfaceVariant, marginLeft: 4 },
+  input: {
+    height: 52,
+    backgroundColor: C.surfaceLowest,
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderColor: C.outlineVariant,
+    fontSize: 16,
+    color: C.onSurface,
   },
-  googleIcon: { fontSize: 20, fontWeight: '800', marginRight: 12, color: '#DB4437' },
-  googleBtnText: { color: C.onSurface, fontSize: 16, fontWeight: '700' },
-  btnDisabled: { opacity: 0.6 },
+  passwordRow: { flexDirection: 'row', alignItems: 'center' },
+  passwordInput: { flex: 1, paddingRight: 72 },
+  showBtn: { position: 'absolute', right: 8, paddingHorizontal: 10, paddingVertical: 8 },
+  showBtnText: { color: C.primary, fontWeight: '700', fontSize: 14 },
 
-  dividerRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 8 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: '#e2e8f0' },
-  dividerText: { marginHorizontal: 12, fontSize: 11, fontWeight: '700', color: '#94a3b8', letterSpacing: 0.8 },
+  forgotBtn: { alignSelf: 'flex-end', paddingVertical: 2 },
+  forgotText: { color: C.primary, fontWeight: '600', fontSize: 14 },
 
-  demoBtn: {
-    backgroundColor: '#003ec7',
-    borderRadius: 20,
-    padding: 16,
-    flexDirection: 'row',
+  errorText: { color: C.error, fontSize: 14, fontWeight: '500' },
+
+  primaryBtn: {
+    backgroundColor: C.primary,
+    height: 56,
+    borderRadius: 28,
+    justifyContent: 'center',
     alignItems: 'center',
-    gap: 14,
-    shadowColor: '#003ec7',
+    marginTop: 4,
+    shadowColor: C.primary,
     shadowOpacity: 0.25,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
   },
-  demoIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+  primaryBtnText: { color: '#ffffff', fontSize: 16, fontWeight: '700' },
+  btnDisabled: { opacity: 0.6 },
+
+  dividerRow: { flexDirection: 'row', alignItems: 'center', marginVertical: 4 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: '#e2e8f0' },
+  dividerText: { marginHorizontal: 12, fontSize: 12, fontWeight: '700', color: '#94a3b8', letterSpacing: 0.8 },
+
+  googleBtn: {
+    backgroundColor: C.surfaceLowest,
+    height: 56,
+    borderRadius: 28,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: C.outlineVariant,
   },
-  demoBtnIcon: { fontSize: 22 },
-  demoBtnContent: { flex: 1 },
-  demoTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
-  demoBtnTitle: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
-  badge: {
-    backgroundColor: '#ffb703',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  badgeText: { color: '#000000', fontSize: 10, fontWeight: '800' },
-  demoBtnSub: { color: '#e0e7ff', fontSize: 12, fontWeight: '500' },
+  googleIcon: { fontSize: 20, fontWeight: '800', marginRight: 12, color: '#DB4437' },
+  googleSpinner: { marginRight: 12 },
+  googleBtnText: { color: C.onSurface, fontSize: 16, fontWeight: '700' },
 
-  registerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 16 },
+  registerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 12 },
   registerPrompt: { fontSize: 15, color: C.onSurfaceVariant },
   registerLink: { fontSize: 15, color: C.primary, fontWeight: '700' },
 });
