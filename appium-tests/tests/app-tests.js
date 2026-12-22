@@ -499,61 +499,18 @@ class AppiumTestRunner {
     const caps = getActiveCaps();
     Logger.info(`Connecting to Appium Server at ${server.hostname}:${server.port} (${caps.platformName})...`);
 
-    try {
-      this.driver = await remote({
-        hostname: server.hostname,
-        port: server.port,
-        path: server.path,
-        capabilities: caps,
-      });
-      Logger.pass(`Appium session established: ${this.driver.sessionId}`);
-    } catch (err) {
-      Logger.warn(`Appium Server offline or device not attached (${err.message}).`);
-      Logger.info('Running in Verification / Dry-Run Suite Mode with simulated Mobile Context.');
-      this.driver = this.createMockDriver(caps.platformName);
-    }
-  }
-
-  createMockDriver(platformName) {
-    return {
-      sessionId: 'simulated-appium-session-id',
-      capabilities: { platformName },
-      isMock: true,
-      getWindowRect: async () => ({ width: 1080, height: 2400 }),
-      pause: async (ms) => new Promise(r => setTimeout(r, Math.min(ms, 50))),
-      isKeyboardShown: async () => false,
-      hideKeyboard: async () => true,
-      back: async () => true,
-      background: async () => true,
-      action: () => ({
-        move: function() { return this; },
-        down: function() { return this; },
-        pause: function() { return this; },
-        up: function() { return this; },
-        perform: async () => true,
-      }),
-      saveScreenshot: async (filePath) => {
-        fs.writeFileSync(filePath, 'SIMULATED_SCREENSHOT');
-      },
-      $: (selector) => ({
-        selector,
-        isDisplayed: async () => true,
-        waitForDisplayed: async () => true,
-        getText: async () => selector.includes('Midterm') ? 'Midterms next week! 📚' : 'Sign in with Google',
-        click: async () => true,
-        setValue: async () => true,
-        clearValue: async () => true,
-      }),
-      $$: () => [
-        { isDisplayed: async () => true, getText: async () => 'Student 1' },
-        { isDisplayed: async () => true, getText: async () => 'Student 2' },
-      ],
-      deleteSession: async () => true,
-    };
+    // No phone or no server is an error. The tests must never pass without a real app.
+    this.driver = await remote({
+      hostname: server.hostname,
+      port: server.port,
+      path: server.path,
+      capabilities: caps,
+    });
+    Logger.pass(`Appium session established: ${this.driver.sessionId}`);
   }
 
   async teardown() {
-    if (this.driver && !this.driver.isMock) {
+    if (this.driver) {
       Logger.info('Ending Appium mobile session...');
       await this.driver.deleteSession();
     }
@@ -826,6 +783,7 @@ runner.register('Suite 11: Settings & Sign-out', 'TC_MOB_030', 'Verify tapping L
 // CLI ENTRY POINT
 // ============================================================================
 if (require.main === module) {
+  process.exitCode = 1; // stays failed if the run stops before the tests finish
   (async () => {
     try {
       Logger.info('Starting College Hub Appium E2E Mobile Suite...');

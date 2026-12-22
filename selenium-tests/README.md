@@ -24,7 +24,7 @@ In your terminal, start the local Vite development server:
 ```bash
 npm run web
 ```
-The application will be running at `http://localhost:5173`.
+The application will be running at `http://localhost:3000`.
 
 ### 2. Run the Selenium Test Suite
 In a separate terminal window:
@@ -77,17 +77,12 @@ Every single test case includes:
 
 ---
 
-## 🧪 Test Suites Covered in `login-tests.js`
+## 🧪 Tests in `login-tests.js`
 
-1. **DOM Structure & HTML Rendering**: Page mounting, title, meta viewport, font links, and CSS reset.
-2. **UI, Visual Design & Branding**: Color tokens, geometry (56px pill button), branding texts, graduation emoji.
-3. **Form Elements & Button States**: Interactive states, pointer cursors, click debouncing, and disabled indicators.
-4. **Google Authentication & OAuth Handshake**: Web popup shims, user UID/email/name extraction, and Firestore document synchronization.
-5. **University Domain Validation**: Strict whitelist validation permitting `.edu` and `@saveetha.com` while rejecting public domains (`@gmail.com`, `@yahoo.com`, `@outlook.com`).
-6. **Negative Testing & Error Handling**: Exception banner messages, popup cancellation recovery, and token failure alerts.
-7. **Session Storage & LocalStorage**: Token persistence, multi-tab synchronization, and secure logout transitions.
-8. **Keyboard Navigation & Accessibility (WCAG 2.1)**: Tab indexing, Enter/Space activation, contrast ratios, and screen reader semantics.
-9. **Responsive Design & Cross-Device Viewports**: Mobile (375x667, 390x844), Tablet (768x1024), and Desktop (1920x1080).
-10. **Security & Vulnerability Scenarios**: XSS protection, SQL injection resilience, and clickjacking prevention.
-11. **Performance & Network Conditions**: DOM load benchmarks, offline handling, and rapid interaction stress tests.
+The tests open the real login page in Chrome. They cover the page itself, the Sign In and
+Create Account tabs, the form checks, the university email rule, three screen sizes and the
+keyboard. Firebase is blocked while they run, so they never touch live accounts. Signing in
+with a real account is not tested here.
 
+The Excel workbook is a written test plan. It is not a record of tests that were run. Real
+results are on the GitHub run page, written by `scripts/ci-summary.js`.

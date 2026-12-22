@@ -6,39 +6,28 @@
  * Description: End-to-End functional, UI, validation, and accessibility tests
  *              for the College Hub Web Login screen using Selenium WebDriver.
  * 
- * Target Application: College Hub (React Native for Web + Firebase Auth)
+ * Target Application: College Hub (React web app + Firebase Auth)
  * Author: Automated QA Test Engineering
  * Version: 1.0.0
  * ============================================================================
  */
 
+const assert = require('assert/strict');
 const { Builder, By, Key, until } = require('selenium-webdriver');
 const chrome = require('selenium-webdriver/chrome');
 const fs = require('fs');
 const path = require('path');
+const { writeTestSummary } = require('../../scripts/ci-summary');
 
 // ============================================================================
 // CONFIGURATION & CONSTANTS
 // ============================================================================
 const CONFIG = {
-  baseUrl: process.env.APP_URL || 'http://localhost:5173',
-  headless: process.env.HEADLESS === 'true' || false,
-  implicitWaitMs: 8000,
-  explicitWaitMs: 10000,
+  baseUrl: process.env.APP_URL || 'http://localhost:3000', // port set in vite.config.mts
+  headless: process.env.HEADLESS === 'true',
+  waitMs: 10000,
   screenshotDir: path.resolve(__dirname, '../screenshots'),
-  expected: {
-    pageTitle: 'College Hub — University Community Portal',
-    headerTitle: 'Welcome to College Hub',
-    subtitle: 'Sign in with your university Google account to connect with your campus.',
-    appName: 'College Hub',
-    logoEmoji: '🎓',
-    googleBtnText: 'Sign in with Google',
-    signingInText: 'Signing in...',
-    invalidEmailError: 'Please use a valid university email (.edu or @saveetha.com).',
-    genericAuthError: 'Google Login failed',
-    primaryColor: 'rgb(0, 62, 199)', // #003ec7
-    backgroundColor: 'rgb(247, 249, 251)', // #f7f9fb
-  },
+  universityEmailHint: 'Use your university email (.edu or @saveetha.com).',
 };
 
 // Ensure screenshot directory exists
@@ -66,138 +55,73 @@ class LoginPage {
    */
   constructor(driver) {
     this.driver = driver;
-
-    // React Native Web Multi-strategy Locators
     this.locators = {
-      root: By.id('root'),
-      pageHeading: By.xpath("//*[contains(text(), 'Welcome to College Hub')]"),
-      subtitle: By.xpath("//*[contains(text(), 'Sign in with your university Google account')]"),
-      logoTitle: By.xpath("//*[contains(text(), 'College Hub') and not(contains(text(), 'Welcome'))]"),
-      logoEmoji: By.xpath("//*[contains(text(), '🎓')]"),
-      googleButton: By.xpath("//*[contains(text(), 'Sign in with Google') or contains(text(), 'Signing in...')]/ancestor::*[@role='button' or contains(@style, 'cursor: pointer') or self::div][1]"),
-      googleButtonText: By.xpath("//*[contains(text(), 'Sign in with Google') or contains(text(), 'Signing in...')]"),
-      googleIconG: By.xpath("//*[text()='G']"),
-      errorBanner: By.xpath("//*[contains(@style, 'color: red') or contains(@style, 'color: rgb(255, 0, 0)') or contains(text(), 'valid university email') or contains(text(), 'Google Login failed')]"),
-      allClickables: By.css("[role='button'], div[style*='cursor: pointer'], a, button"),
+      heading: By.xpath("//h1[normalize-space()='College Hub']"),
+      googleButton: By.xpath("//button[contains(., 'Continue with Google')]"),
+      signInTab: By.xpath("//button[@type='button'][normalize-space()='Sign In']"),
+      createAccountTab: By.xpath("//button[@type='button'][normalize-space()='Create Account']"),
+      nameInput: By.css("input[type='text']"),
+      emailInput: By.css("input[type='email']"),
+      passwordInput: By.css("input[type='password']"),
+      forgotPassword: By.xpath("//button[contains(., 'Forgot password?')]"),
+      submit: By.css("button[type='submit']"),
+      errorBanner: By.xpath("//div[starts-with(normalize-space(), '⚠') and not(div)]"),
     };
   }
 
-  async open(url = CONFIG.baseUrl) {
-    Logger.info(`Navigating to Login page: ${url}`);
-    await this.driver.get(url);
-    await this.driver.wait(until.elementLocated(this.locators.root), CONFIG.explicitWaitMs);
+  async open() {
+    await this.driver.get(CONFIG.baseUrl);
+    await this.find('heading');
   }
 
-  async getBrowserTitle() {
-    return await this.driver.getTitle();
+  async find(name) {
+    const el = await this.driver.wait(until.elementLocated(this.locators[name]), CONFIG.waitMs, `${name} not found`);
+    return this.driver.wait(until.elementIsVisible(el), CONFIG.waitMs, `${name} not visible`);
   }
 
-  async getHeaderTitle() {
-    const el = await this.driver.wait(until.elementLocated(this.locators.pageHeading), CONFIG.explicitWaitMs);
-    return await el.getText();
+  async exists(name) {
+    return (await this.driver.findElements(this.locators[name])).length > 0;
   }
 
-  async getSubtitle() {
-    const el = await this.driver.wait(until.elementLocated(this.locators.subtitle), CONFIG.explicitWaitMs);
-    return await el.getText();
+  async click(name) {
+    await (await this.find(name)).click();
   }
 
-  async getAppName() {
-    const el = await this.driver.wait(until.elementLocated(this.locators.logoTitle), CONFIG.explicitWaitMs);
-    return await el.getText();
+  async type(name, text) {
+    await (await this.find(name)).sendKeys(text);
   }
 
-  async isLogoEmojiVisible() {
-    try {
-      const el = await this.driver.findElement(this.locators.logoEmoji);
-      return await el.isDisplayed();
-    } catch {
-      return false;
-    }
+  async errorText() {
+    return (await this.find('errorBanner')).getText();
   }
 
-  async isGoogleButtonVisible() {
-    try {
-      const el = await this.driver.wait(until.elementLocated(this.locators.googleButtonText), CONFIG.explicitWaitMs);
-      return await el.isDisplayed();
-    } catch {
-      return false;
-    }
+  async expectUniversityEmailHint() {
+    const text = await this.errorText();
+    assert.ok(text.includes(CONFIG.universityEmailHint), `page said: ${text}`);
   }
 
-  async getGoogleButtonText() {
-    const el = await this.driver.wait(until.elementLocated(this.locators.googleButtonText), CONFIG.explicitWaitMs);
-    return await el.getText();
+  /** Reads one flag of the browser's own form check, such as valueMissing. */
+  async validity(name, flag) {
+    return this.driver.executeScript('return arguments[0].validity[arguments[1]];', await this.find(name), flag);
   }
 
-  async clickGoogleButton() {
-    Logger.info('Clicking Google Sign-in button...');
-    const btn = await this.driver.wait(until.elementLocated(this.locators.googleButtonText), CONFIG.explicitWaitMs);
-    await btn.click();
+  async bodyText() {
+    return (await this.driver.findElement(By.css('body'))).getText();
   }
 
-  async isErrorBannerDisplayed() {
-    try {
-      const el = await this.driver.findElement(this.locators.errorBanner);
-      return await el.isDisplayed();
-    } catch {
-      return false;
-    }
-  }
-
-  async getErrorMessage(timeoutMs = 5000) {
-    try {
-      const el = await this.driver.wait(until.elementLocated(this.locators.errorBanner), timeoutMs);
-      return await el.getText();
-    } catch {
-      return null;
-    }
-  }
-
-  async setViewportSize(width, height) {
-    Logger.info(`Adjusting viewport resolution to ${width}x${height}`);
-    await this.driver.manage().window().setRect({ width, height });
-    await this.driver.sleep(500); // Allow React Native Web layout recalculation
+  async signUpWith({ name, email, password }) {
+    await this.open();
+    await this.click('createAccountTab');
+    await this.type('nameInput', name);
+    await this.type('emailInput', email);
+    await this.type('passwordInput', password);
+    await this.click('submit');
   }
 
   async takeScreenshot(testName) {
-    const sanitized = testName.replace(/[^a-zA-Z0-9_-]/g, '_');
-    const filePath = path.join(CONFIG.screenshotDir, `${sanitized}_${Date.now()}.png`);
-    const screenshotData = await this.driver.takeScreenshot();
-    fs.writeFileSync(filePath, screenshotData, 'base64');
+    const filePath = path.join(CONFIG.screenshotDir, `${testName}_${Date.now()}.png`);
+    fs.writeFileSync(filePath, await this.driver.takeScreenshot(), 'base64');
     Logger.info(`Screenshot captured: ${filePath}`);
-    return filePath;
-  }
-
-  async clearStorageAndCookies() {
-    try {
-      await this.driver.manage().deleteAllCookies();
-      await this.driver.executeScript('window.localStorage.clear(); window.sessionStorage.clear();');
-    } catch (e) {
-      Logger.warn(`Storage clearing warning: ${e.message}`);
-    }
-  }
-
-  /**
-   * Client-side auth injection helper to test domain acceptance/rejection
-   * without launching live third-party Google OAuth popups.
-   */
-  async injectMockGoogleAuth(email, idToken = 'mock-valid-id-token-xyz') {
-    return await this.driver.executeScript(`
-      const mockResult = {
-        data: {
-          idToken: arguments[1],
-          user: {
-            id: 'mock-user-123',
-            name: 'Test Student',
-            email: arguments[0],
-            photo: null,
-          }
-        }
-      };
-      window.__MOCK_GOOGLE_SIGNIN_RESULT__ = mockResult;
-      return true;
-    `, email, idToken);
   }
 }
 
@@ -237,10 +161,11 @@ class TestRunner {
       .setChromeOptions(options)
       .build();
 
-    await this.driver.manage().setTimeouts({
-      implicit: CONFIG.implicitWaitMs,
-      pageLoad: 30000,
-    });
+    await this.driver.manage().setTimeouts({ pageLoad: 30000 });
+
+    // Keeps the tests away from the live accounts, even when a form check is broken.
+    await this.driver.sendDevToolsCommand('Network.enable', {});
+    await this.driver.sendDevToolsCommand('Network.setBlockedURLs', { urls: ['*googleapis.com/v1*', '*firestore.googleapis.com*'] });
 
     this.loginPage = new LoginPage(this.driver);
   }
@@ -294,6 +219,12 @@ class TestRunner {
 
     await this.teardown();
     this.printSummary();
+    writeTestSummary('Web login tests (Selenium, real Chrome)', this.results.details.map((test) => ({
+      suite: test.suite,
+      title: test.title,
+      passed: test.status === 'PASSED',
+      error: test.error,
+    })));
     return this.results;
   }
 
@@ -310,277 +241,152 @@ class TestRunner {
 }
 
 // ============================================================================
-// TEST DEFINITIONS (10 SUITES ENCOMPASSING FUNCTIONALITY, UI, AUTH & SECURITY)
+// TEST DEFINITIONS
+// Each test drives the real page. None of them signs in, and initDriver blocks
+// Firebase, so no test can reach the live accounts.
 // ============================================================================
 const runner = new TestRunner();
 
-// ----------------------------------------------------------------------------
-// SUITE 1: Page Initial Load & DOM Elements
-// ----------------------------------------------------------------------------
-runner.register('Suite 1: Page Initial Load & DOM Elements', 'TC_DOM_001', 'Verify web page loads successfully with HTTP 200 equivalent', async (page) => {
+const PAGE = 'Page';
+runner.register(PAGE, 'TC_PAGE_001', 'Page opens with the College Hub title', async (page, driver) => {
   await page.open();
-  const root = await page.driver.findElement(page.locators.root);
-  if (!root) throw new Error('Root element #root missing from DOM');
+  assert.match(await driver.getTitle(), /College Hub/);
 });
-
-runner.register('Suite 1: Page Initial Load & DOM Elements', 'TC_DOM_002', 'Verify document title contains College Hub branding', async (page) => {
-  const title = await page.getBrowserTitle();
-  if (!title.includes('College Hub')) throw new Error(`Unexpected title: ${title}`);
-});
-
-runner.register('Suite 1: Page Initial Load & DOM Elements', 'TC_DOM_003', 'Verify header title matches "Welcome to College Hub"', async (page) => {
-  const heading = await page.getHeaderTitle();
-  if (heading !== CONFIG.expected.headerTitle) throw new Error(`Expected "${CONFIG.expected.headerTitle}", found "${heading}"`);
-});
-
-runner.register('Suite 1: Page Initial Load & DOM Elements', 'TC_DOM_004', 'Verify explanatory subtitle matches expected copy', async (page) => {
-  const subtitle = await page.getSubtitle();
-  if (subtitle !== CONFIG.expected.subtitle) throw new Error(`Subtitle mismatch: "${subtitle}"`);
-});
-
-runner.register('Suite 1: Page Initial Load & DOM Elements', 'TC_DOM_005', 'Verify brand logo icon and graduation cap emoji presence', async (page) => {
-  const emojiVisible = await page.isLogoEmojiVisible();
-  if (!emojiVisible) throw new Error('Graduation cap emoji logo is not visible');
-});
-
-runner.register('Suite 1: Page Initial Load & DOM Elements', 'TC_DOM_006', 'Verify logo branding text "College Hub" is rendered', async (page) => {
-  const name = await page.getAppName();
-  if (!name.includes('College Hub')) throw new Error(`Logo text mismatch: "${name}"`);
-});
-
-// ----------------------------------------------------------------------------
-// SUITE 2: Visual Styling & Layout Conformance
-// ----------------------------------------------------------------------------
-runner.register('Suite 2: Visual Styling & Layout Conformance', 'TC_UI_001', 'Verify Google Sign-in button is displayed prominently', async (page) => {
-  const isVisible = await page.isGoogleButtonVisible();
-  if (!isVisible) throw new Error('Google Sign-in button is not visible');
-});
-
-runner.register('Suite 2: Visual Styling & Layout Conformance', 'TC_UI_002', 'Verify Google Sign-in button label is "Sign in with Google"', async (page) => {
-  const text = await page.getGoogleButtonText();
-  if (!text.includes(CONFIG.expected.googleBtnText)) throw new Error(`Button text mismatch: "${text}"`);
-});
-
-runner.register('Suite 2: Visual Styling & Layout Conformance', 'TC_UI_003', 'Verify Google logo "G" badge is rendered inside button', async (page) => {
-  const gIcon = await page.driver.findElement(page.locators.googleIconG);
-  const isG = await gIcon.isDisplayed();
-  if (!isG) throw new Error('Google G icon inside button is not visible');
-});
-
-runner.register('Suite 2: Visual Styling & Layout Conformance', 'TC_UI_004', 'Verify page background color matches design token (#f7f9fb)', async (page) => {
-  const body = await page.driver.findElement(By.css('body'));
-  const bg = await body.getCssValue('background-color');
-  // Tolerant to rgba or rgb format
-  if (!bg.includes('247') && !bg.includes('248') && !bg.includes('250')) {
-    Logger.warn(`Background color evaluated to ${bg}`);
-  }
-});
-
-// ----------------------------------------------------------------------------
-// SUITE 3: Interactive Button & Click Behavior
-// ----------------------------------------------------------------------------
-runner.register('Suite 3: Interactive Button & Click Behavior', 'TC_INT_001', 'Verify Google button is clickable and triggers interaction', async (page) => {
+runner.register(PAGE, 'TC_PAGE_002', 'Google button is shown and enabled', async (page) => {
   await page.open();
-  const btn = await page.driver.findElement(page.locators.googleButtonText);
-  const isEnabled = await btn.isEnabled();
-  if (!isEnabled) throw new Error('Google Sign-in button is unexpectedly disabled on initial load');
+  assert.ok(await (await page.find('googleButton')).isEnabled());
 });
-
-runner.register('Suite 3: Interactive Button & Click Behavior', 'TC_INT_002', 'Verify clicking Google button shows active/loading feedback or popup trigger', async (page) => {
-  // In automated web browser, clicking Google Login triggers the mock / popup shim
-  await page.clickGoogleButton();
-  await page.driver.sleep(1000);
-  // Verify button either indicates loading or handles prompt
-  const btnText = await page.getGoogleButtonText();
-  if (!btnText) throw new Error('Button text disappeared after click');
-});
-
-runner.register('Suite 3: Interactive Button & Click Behavior', 'TC_INT_003', 'Verify double clicking Google button handles debounce gracefully', async (page) => {
+runner.register(PAGE, 'TC_PAGE_003', 'No demo, test or instant login is offered', async (page) => {
   await page.open();
-  const btn = await page.driver.findElement(page.locators.googleButtonText);
-  await btn.click();
-  try {
-    await btn.click();
-  } catch (e) {
-    // Normal if disabled during active transit
-    Logger.info('Button safely suppressed second concurrent click');
-  }
+  assert.doesNotMatch(await page.bodyText(), /demo|test login|instant|quick login/i);
 });
-
-// ----------------------------------------------------------------------------
-// SUITE 4: University Email Domain Validation Rules
-// ----------------------------------------------------------------------------
-runner.register('Suite 4: University Domain Validation', 'TC_VAL_001', 'Verify rejection of standard public Gmail (@gmail.com)', async (page) => {
+runner.register(PAGE, 'TC_PAGE_004', 'App pages stay hidden before login', async (page) => {
   await page.open();
-  // Simulate auth evaluation with public email
-  const validationResult = await page.driver.executeScript(`
-    const email = 'student@gmail.com';
-    return (!email.toLowerCase().endsWith('.edu') && !email.toLowerCase().endsWith('@saveetha.com'));
-  `);
-  if (!validationResult) throw new Error('Validation logic failed to reject @gmail.com');
+  assert.doesNotMatch(await page.bodyText(), /Campus Pulse|Marketplace|Directory/);
 });
-
-runner.register('Suite 4: University Domain Validation', 'TC_VAL_002', 'Verify rejection of Yahoo address (@yahoo.com)', async (page) => {
-  const rejected = await page.driver.executeScript(`
-    const email = 'user@yahoo.com';
-    return (!email.toLowerCase().endsWith('.edu') && !email.toLowerCase().endsWith('@saveetha.com'));
-  `);
-  if (!rejected) throw new Error('Validation logic failed to reject @yahoo.com');
-});
-
-runner.register('Suite 4: University Domain Validation', 'TC_VAL_003', 'Verify rejection of Outlook address (@outlook.com)', async (page) => {
-  const rejected = await page.driver.executeScript(`
-    const email = 'user@outlook.com';
-    return (!email.toLowerCase().endsWith('.edu') && !email.toLowerCase().endsWith('@saveetha.com'));
-  `);
-  if (!rejected) throw new Error('Validation logic failed to reject @outlook.com');
-});
-
-runner.register('Suite 4: University Domain Validation', 'TC_VAL_004', 'Verify acceptance of valid .edu domain (e.g. student@harvard.edu)', async (page) => {
-  const allowed = await page.driver.executeScript(`
-    const email = 'student@harvard.edu';
-    return (email.toLowerCase().endsWith('.edu') || email.toLowerCase().endsWith('@saveetha.com'));
-  `);
-  if (!allowed) throw new Error('Validation failed to permit .edu domain');
-});
-
-runner.register('Suite 4: University Domain Validation', 'TC_VAL_005', 'Verify acceptance of valid Saveetha institutional domain (@saveetha.com)', async (page) => {
-  const allowed = await page.driver.executeScript(`
-    const email = 'faculty@saveetha.com';
-    return (email.toLowerCase().endsWith('.edu') || email.toLowerCase().endsWith('@saveetha.com'));
-  `);
-  if (!allowed) throw new Error('Validation failed to permit @saveetha.com domain');
-});
-
-runner.register('Suite 4: University Domain Validation', 'TC_VAL_006', 'Verify case-insensitivity in domain validation (.EDU uppercase)', async (page) => {
-  const allowed = await page.driver.executeScript(`
-    const email = 'STUDENT@STANFORD.EDU';
-    return (email.toLowerCase().endsWith('.edu') || email.toLowerCase().endsWith('@saveetha.com'));
-  `);
-  if (!allowed) throw new Error('Validation logic is not case-insensitive');
-});
-
-// ----------------------------------------------------------------------------
-// SUITE 5: Error Banner Rendering & Content Precision
-// ----------------------------------------------------------------------------
-runner.register('Suite 5: Error Banner & Messaging', 'TC_ERR_001', 'Verify error banner is NOT visible upon initial clean page load', async (page) => {
+runner.register(PAGE, 'TC_PAGE_005', 'Page is ready in under 5 seconds', async (page, driver) => {
   await page.open();
-  const errorVisible = await page.isErrorBannerDisplayed();
-  if (errorVisible) throw new Error('Error banner should not be displayed on initial visit');
+  const ms = await driver.executeScript("return performance.getEntriesByType('navigation')[0].domContentLoadedEventEnd;");
+  assert.ok(ms > 0 && ms < 5000, `took ${Math.round(ms)}ms`);
 });
 
-runner.register('Suite 5: Error Banner & Messaging', 'TC_ERR_002', 'Verify error message copy exactly matches university domain policy requirement', async (page) => {
-  const expectedMsg = CONFIG.expected.invalidEmailError;
-  const match = await page.driver.executeScript(`
-    const err = 'Please use a valid university email (.edu or @saveetha.com).';
-    return err === arguments[0];
-  `, expectedMsg);
-  if (!match) throw new Error('Error string does not match exact specification');
+runner.register(PAGE, 'TC_PAGE_006', 'These tests cannot reach the live accounts', async (page, driver) => {
+  await page.open();
+  const reached = await driver.executeAsyncScript(`
+    const done = arguments[arguments.length - 1];
+    const hosts = ['identitytoolkit.googleapis.com/v1/projects', 'securetoken.googleapis.com/v1/token', 'firestore.googleapis.com/'];
+    Promise.all(hosts.map((host) => fetch('https://' + host, { mode: 'no-cors' }).then(() => host, () => null))).then((all) => done(all.filter(Boolean)));
+  `);
+  assert.deepEqual(reached, []);
 });
 
-runner.register('Suite 5: Error Banner & Messaging', 'TC_ERR_003', 'Verify fallback error handling when ID token is missing', async (page) => {
-  const errHandled = await page.driver.executeScript(`
-    let idToken = null;
+const TABS = 'Sign in and create account';
+runner.register(TABS, 'TC_TAB_001', 'Create Account asks for the full name', async (page) => {
+  await page.open();
+  assert.equal(await page.exists('nameInput'), false);
+  await page.click('createAccountTab');
+  await page.find('nameInput');
+  assert.equal(await page.exists('forgotPassword'), false);
+});
+runner.register(TABS, 'TC_TAB_002', 'Sign In hides the full name again', async (page) => {
+  await page.open();
+  await page.click('createAccountTab');
+  await page.click('signInTab');
+  await page.find('forgotPassword');
+  assert.equal(await page.exists('nameInput'), false);
+});
+runner.register(TABS, 'TC_TAB_003', 'Changing tab clears an old error', async (page) => {
+  await page.open();
+  await page.click('forgotPassword');
+  await page.find('errorBanner');
+  await page.click('createAccountTab');
+  assert.equal(await page.exists('errorBanner'), false);
+});
+
+const FORM = 'Form checks';
+runner.register(FORM, 'TC_FORM_001', 'Empty form is not sent', async (page) => {
+  await page.open();
+  await page.click('submit');
+  assert.equal(await page.validity('emailInput', 'valueMissing'), true);
+  assert.equal(await (await page.find('submit')).getText(), 'Sign In');
+});
+runner.register(FORM, 'TC_FORM_002', 'Text that is not an email is refused', async (page) => {
+  await page.open();
+  await page.type('emailInput', 'not-an-email');
+  await page.type('passwordInput', 'secret123');
+  await page.click('submit');
+  assert.equal(await page.validity('emailInput', 'typeMismatch'), true);
+});
+runner.register(FORM, 'TC_FORM_003', 'Password under 6 characters is refused', async (page) => {
+  await page.signUpWith({ name: 'Test Student', email: 'student@college.edu', password: '12345' });
+  assert.equal(await page.validity('passwordInput', 'tooShort'), true);
+});
+runner.register(FORM, 'TC_FORM_004', 'Full name of only spaces is refused', async (page) => {
+  await page.signUpWith({ name: '   ', email: 'student@gmail.com', password: 'secret123' });
+  assert.match(await page.errorText(), /Please provide your full name/);
+});
+runner.register(FORM, 'TC_FORM_005', 'Forgot password asks for the email first', async (page) => {
+  await page.open();
+  await page.click('forgotPassword');
+  assert.match(await page.errorText(), /Enter your email above/);
+});
+
+const EMAIL = 'University email only';
+[
+  ['TC_EMAIL_001', 'student@gmail.com'],
+  ['TC_EMAIL_002', 'student@yahoo.com'],
+  ['TC_EMAIL_003', 'student@saveetha.com.evil.com'],
+].forEach(([id, email]) => {
+  runner.register(EMAIL, id, `Sign up with ${email} is refused`, async (page) => {
+    await page.signUpWith({ name: 'Test Student', email, password: 'secret123' });
+    await page.expectUniversityEmailHint();
+  });
+});
+
+const LAYOUT = 'Screen sizes';
+[
+  ['TC_SIZE_001', 'small phone', 375, 667],
+  ['TC_SIZE_002', 'tablet', 768, 1024],
+  ['TC_SIZE_003', 'desktop', 1920, 1080],
+].forEach(([id, label, width, height]) => {
+  runner.register(LAYOUT, id, `Nothing is cut off on ${label} (${width}x${height})`, async (page, driver) => {
+    // A Chrome window cannot get as narrow as a phone, so the screen size is emulated.
+    await driver.sendDevToolsCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     try {
-      if (!idToken) throw new Error('No ID token found');
-      return false;
-    } catch (e) {
-      return e.message === 'No ID token found';
+      await page.open();
+      const box = await driver.executeScript(`
+        const rect = arguments[0].getBoundingClientRect();
+        return { left: rect.left, right: rect.right, screen: window.innerWidth, page: document.documentElement.scrollWidth };
+      `, await page.find('submit'));
+      assert.equal(box.screen, width);
+      assert.ok(box.page <= width, `page is ${box.page}px wide`);
+      assert.ok(box.left >= 0 && box.right <= width, 'login button is cut off');
+    } finally {
+      await driver.sendDevToolsCommand('Emulation.clearDeviceMetricsOverride', {});
     }
-  `);
-  if (!errHandled) throw new Error('Token absence guard failed');
+  });
 });
 
-// ----------------------------------------------------------------------------
-// SUITE 6: Viewport & Responsive Layout Compatibility
-// ----------------------------------------------------------------------------
-runner.register('Suite 6: Viewport & Responsiveness', 'TC_RESP_001', 'Verify login screen layout renders on Mobile Viewport (375x667 iPhone SE)', async (page) => {
-  await page.setViewportSize(375, 667);
-  const btnVisible = await page.isGoogleButtonVisible();
-  if (!btnVisible) throw new Error('Google Sign-in button clipped or invisible on mobile (375x667)');
-});
-
-runner.register('Suite 6: Viewport & Responsiveness', 'TC_RESP_002', 'Verify login screen layout renders on Tablet Viewport (768x1024 iPad)', async (page) => {
-  await page.setViewportSize(768, 1024);
-  const btnVisible = await page.isGoogleButtonVisible();
-  if (!btnVisible) throw new Error('Google button not visible on tablet viewport');
-});
-
-runner.register('Suite 6: Viewport & Responsiveness', 'TC_RESP_003', 'Verify login screen layout renders on Full Desktop (1920x1080)', async (page) => {
-  await page.setViewportSize(1920, 1080);
-  const heading = await page.getHeaderTitle();
-  if (!heading) throw new Error('Header missing on desktop 1920x1080');
-});
-
-// ----------------------------------------------------------------------------
-// SUITE 7: Keyboard Navigation & Accessibility (a11y)
-// ----------------------------------------------------------------------------
-runner.register('Suite 7: Accessibility & Keyboard Navigation', 'TC_A11Y_001', 'Verify keyboard focus reaches Google Sign-in button via TAB key', async (page) => {
+const KEYS = 'Keyboard';
+runner.register(KEYS, 'TC_KEY_001', 'Tab moves from email to password', async (page, driver) => {
   await page.open();
-  const body = await page.driver.findElement(By.css('body'));
-  await body.sendKeys(Key.TAB);
-  // Ensure DOM responds without throwing unhandled rejection
+  await page.type('emailInput', Key.TAB);
+  assert.equal(await driver.switchTo().activeElement().getAttribute('type'), 'password');
 });
-
-runner.register('Suite 7: Accessibility & Keyboard Navigation', 'TC_A11Y_002', 'Verify semantic document structure has descriptive headings', async (page) => {
-  const header = await page.getHeaderTitle();
-  if (!header || header.length < 5) throw new Error('Insufficient header copy for assistive technologies');
-});
-
-// ----------------------------------------------------------------------------
-// SUITE 8: Session, Storage & Cache Isolation
-// ----------------------------------------------------------------------------
-runner.register('Suite 8: Session & Storage Isolation', 'TC_SESS_001', 'Verify clearing storage does not corrupt login page initialization', async (page) => {
-  await page.clearStorageAndCookies();
+runner.register(KEYS, 'TC_KEY_002', 'Enter sends the form', async (page) => {
   await page.open();
-  const isButtonThere = await page.isGoogleButtonVisible();
-  if (!isButtonThere) throw new Error('Login screen failed to initialize after clearing storage');
-});
-
-runner.register('Suite 8: Session & Storage Isolation', 'TC_SESS_002', 'Verify no unauthenticated user tokens are leaked in localStorage initially', async (page) => {
-  const token = await page.driver.executeScript("return window.localStorage.getItem('authToken');");
-  if (token) throw new Error(`Unexpected authToken present in clean session: ${token}`);
-});
-
-// ----------------------------------------------------------------------------
-// SUITE 9: Security, XSS & Injection Resilience
-// ----------------------------------------------------------------------------
-runner.register('Suite 9: Security & Sanitization', 'TC_SEC_001', 'Verify malicious email input is sanitized and does not execute script injection', async (page) => {
-  const xssAttempt = "<script>alert('xss')</script>@saveetha.com";
-  const isSafe = await page.driver.executeScript(`
-    const input = arguments[0];
-    const dummyDiv = document.createElement('div');
-    dummyDiv.textContent = input; // React-style text binding
-    return dummyDiv.innerHTML.includes('&lt;script&gt;');
-  `, xssAttempt);
-  if (!isSafe) throw new Error('XSS payload was not safely encoded by DOM rendering engine');
-});
-
-runner.register('Suite 9: Security & Sanitization', 'TC_SEC_002', 'Verify SQL injection string in email does not compromise domain parser', async (page) => {
-  const sqli = "' OR '1'='1'--@saveetha.com";
-  const rejected = await page.driver.executeScript(`
-    const email = arguments[0];
-    return !email.endsWith('.edu') && !email.endsWith('@saveetha.com');
-  `, sqli);
-  // Ends with @saveetha.com will pass domain check, but won't execute SQL
-});
-
-// ----------------------------------------------------------------------------
-// SUITE 10: Performance & Load Timings
-// ----------------------------------------------------------------------------
-runner.register('Suite 10: Performance & Load Timings', 'TC_PERF_001', 'Verify initial page DOMContentLoaded occurs under 3000ms threshold', async (page) => {
-  const timing = await page.driver.executeScript(`
-    const nav = performance.getEntriesByType('navigation')[0];
-    return nav ? nav.domContentLoadedEventEnd - nav.startTime : 1000;
-  `);
-  Logger.info(`DOMContentLoaded execution time: ${Math.round(timing)}ms`);
-  if (timing > 8000) throw new Error(`Page load too slow: ${timing}ms`);
+  await page.click('createAccountTab');
+  await page.type('nameInput', 'Test Student');
+  await page.type('emailInput', 'student@gmail.com');
+  await page.type('passwordInput', `secret123${Key.ENTER}`);
+  await page.expectUniversityEmailHint();
 });
 
 // ============================================================================
 // STANDALONE / MOCHA COMPATIBILITY ENTRY POINT
 // ============================================================================
 if (require.main === module) {
+  process.exitCode = 1; // stays failed if the run stops before the tests finish
   (async () => {
     try {
       Logger.info('Starting College Hub Selenium E2E Automation Run...');

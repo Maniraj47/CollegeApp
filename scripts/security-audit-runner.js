@@ -13,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
+const { addToSummary } = require('./ci-summary');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const REPORT_DIR = path.join(ROOT_DIR, 'Vulnerability Test Results');
@@ -177,7 +178,7 @@ if (fs.existsSync(loginFile)) {
 console.log('\n\x1b[36m[PHASE 4 & 5 - DEPENDENCY VULNERABILITY AUDIT]\x1b[0m');
 let auditOutput = null;
 try {
-  const rawAudit = execSync('npm audit --json', { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], timeout: 15000 });
+  const rawAudit = execSync('npm audit --json', { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], timeout: 180000, maxBuffer: 64 * 1024 * 1024, cwd: ROOT_DIR });
   auditOutput = JSON.parse(rawAudit);
 } catch (err) {
   if (err.stdout) {
@@ -202,11 +203,14 @@ if (auditOutput && auditOutput.metadata && auditOutput.metadata.vulnerabilities)
       title: 'Known Critical Dependency Vulnerability Detected',
       file: 'package.json',
       cwe: 'CWE-78',
-      description: `${vulnCounts.critical} critical package vulnerability detected via npm audit (e.g. shell-quote command injection).`,
+      description: `${vulnCounts.critical} critical package problem(s) found via npm audit.`,
       remediation: 'Run npm audit fix or override affected transitive dependency versions.'
     });
   }
 }
+
+const packageCounts = auditOutput?.metadata?.vulnerabilities;
+if (!packageCounts) console.log('\x1b[31mnpm audit gave no result, so packages were NOT checked.\x1b[0m');
 
 // ============================================================================
 // SUMMARY & EXIT CODE CALCULATION
@@ -236,6 +240,21 @@ fs.writeFileSync(jsonReportPath, JSON.stringify({
 }, null, 2));
 
 console.log(`\nDetailed JSON results saved to: ${jsonReportPath}`);
+
+addToSummary([
+  '# Security check',
+  '',
+  packageCounts
+    ? `**Packages with known problems:** ${packageCounts.critical} critical, ${packageCounts.high} high, ${packageCounts.moderate} moderate, ${packageCounts.low} low (npm audit)`
+    : '❌ **npm audit gave no result, so packages were not checked.**',
+  '',
+  '| Level | Finding | File |',
+  '|---|---|---|',
+  ...(findings.length ? findings.map((f) => `| ${f.severity} | ${f.title} | ${f.file} |`) : ['| - | Nothing found by the code and rules checks | - |']),
+  '',
+].join('\n'));
+
+if (!packageCounts) process.exit(1);
 
 // Requirement: Fail only on Critical vulnerabilities
 if (criticalCount > 0) {
