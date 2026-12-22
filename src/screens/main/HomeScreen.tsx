@@ -9,7 +9,8 @@ import { avatarUrl } from '../../utils/avatar';
 import { TAB_BAR_SPACE } from '../../utils/layout';
 import { timeLabel } from '../../utils/timeLabel';
 import CommentsModal from '../../components/CommentsModal';
-import PostOptionsModal, { sharePost } from '../../components/PostOptionsModal';
+import PostOptionsModal from '../../components/PostOptionsModal';
+import { sharePost } from '../../utils/sharePost';
 
 const C = {
   background: '#f7f9fb',

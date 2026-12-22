@@ -1,20 +1,10 @@
 import React from 'react';
-import { Alert, Modal, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { deleteDoc, doc } from 'firebase/firestore';
 import { firestore } from '../config/firebaseConfig';
-
-type Post = { id: string; user: string; text: string };
+import { Post, sharePost } from '../utils/sharePost';
 
 type Props = { post: Post; isOwn: boolean; onMessageAuthor: () => void; onClose: () => void };
-
-export const sharePost = async (post: Post) => {
-  try {
-    await Share.share({ message: `${post.user} on College Hub: ${post.text}` });
-  } catch (err) {
-    console.warn('Error sharing post:', err);
-    Alert.alert('Could not share', 'Please try again.');
-  }
-};
 
 const deletePost = (post: Post) => {
   Alert.alert('Delete this post?', 'This cannot be undone.', [

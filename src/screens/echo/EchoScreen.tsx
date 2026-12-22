@@ -10,6 +10,9 @@ import { deleteEcho, MAX_ECHO_LENGTH, sendEcho } from '../../services/echo';
 
 const INTENT_LABEL = { need: 'Need', offer: 'Offer', problem: 'Problem' };
 
+const takeBack = (echoId: string) => deleteEcho(echoId)
+  .catch(() => Alert.alert('Not removed', 'Please check your connection and try again.'));
+
 const EchoScreen = () => {
   const navigation = useNavigation<any>();
   const { width } = useWindowDimensions();
@@ -45,9 +48,6 @@ const EchoScreen = () => {
     Keyboard.dismiss(); // it would cover the card
     setSelectedId(echoId);
   };
-
-  const takeBack = (echoId: string) => deleteEcho(echoId)
-    .catch(() => Alert.alert('Not removed', 'Please check your connection and try again.'));
 
   let status = '';
   if (echo.failed) status = 'Could not load Echo. Check your connection.';
