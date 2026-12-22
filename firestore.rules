@@ -89,6 +89,18 @@ service cloud.firestore {
       );
       
       allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
+
+      // Comments on a post: any student can read, and add one under their own name
+      match /comments/{commentId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          request.resource.data.authorId == request.auth.uid &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 1000;
+        allow update, delete: if false;
+      }
     }
 
     // =========================================================================
@@ -112,6 +124,115 @@ service cloud.firestore {
       allow delete: if isAuthenticated() && resource.data.sellerId == request.auth.uid;
     }
     
+    // =========================================================================
+    // ECHO: ANONYMOUS LINES THAT FIND EACH OTHER
+    // Everyone can read a line. Only its writer can read who wrote it (echoOwners).
+    // A room opens only for lines from three different people. The rules check this
+    // on the server, so no student ever learns who the three are.
+    // =========================================================================
+    function echoOwner(echoId) {
+      return get(/databases/$(database)/documents/echoOwners/$(echoId)).data.uid;
+    }
+
+    match /echoes/{echoId} {
+      allow read: if isAuthenticated();
+      // Must be saved together with its owner record. No name or uid is allowed in here.
+      allow create: if isUniversityEmail() &&
+        request.resource.data.keys().hasOnly(['text', 'createdAt']) &&
+        request.resource.data.text is string &&
+        request.resource.data.text.size() >= 3 &&
+        request.resource.data.text.size() <= 200 &&
+        request.resource.data.createdAt == request.time &&
+        getAfter(/databases/$(database)/documents/echoOwners/$(echoId)).data.uid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAuthenticated() && echoOwner(echoId) == request.auth.uid;
+    }
+
+    match /echoOwners/{echoId} {
+      allow read, delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow create: if isAuthenticated() &&
+        request.resource.data.keys().hasOnly(['uid']) &&
+        request.resource.data.uid == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/echoes/$(echoId));
+      allow update: if false;
+    }
+
+    match /echoRooms/{roomId} {
+      // The one line added to, or removed from, a list
+      function added(before, after) {
+        return after.size() == before.size() + 1 && after.size() <= 30 &&
+          after.hasAll(before) && !(after[after.size() - 1] in before) &&
+          echoOwner(after[after.size() - 1]) == request.auth.uid;
+      }
+      function removed(before, after) {
+        return after.size() == before.size() - 1 && before.hasAll(after) &&
+          echoOwner(before.removeAll(after)[0]) == request.auth.uid;
+      }
+      function changed(before, after) {
+        return added(before, after) || removed(before, after);
+      }
+      function threeDifferentPeople(voices) {
+        return echoOwner(voices[0]) != echoOwner(voices[1]) &&
+          echoOwner(voices[0]) != echoOwner(voices[2]) &&
+          echoOwner(voices[1]) != echoOwner(voices[2]) &&
+          request.auth.uid in [echoOwner(voices[0]), echoOwner(voices[1]), echoOwner(voices[2])];
+      }
+      function member() {
+        return get(/databases/$(database)/documents/echoRooms/$(roomId)/members/$(request.auth.uid)).data;
+      }
+
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        request.resource.data.keys().hasOnly(['voices', 'helpers', 'createdAt']) &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.voices.size() == 3 &&
+        roomId in request.resource.data.voices &&
+        threeDifferentPeople(request.resource.data.voices) &&
+        (request.resource.data.helpers.size() == 0 ||
+          (request.resource.data.helpers.size() == 1 && echoOwner(request.resource.data.helpers[0]) is string));
+      // Students can only add or remove their own line
+      allow update: if isAuthenticated() && (
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voices']) &&
+          changed(resource.data.voices, request.resource.data.voices)) ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['helpers']) &&
+          changed(resource.data.helpers, request.resource.data.helpers))
+      );
+      allow delete: if false;
+
+      // Links a student to their line in this room. Only that student can read it.
+      match /members/{userId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) &&
+          request.resource.data.keys().hasOnly(['echoId']) &&
+          echoOwner(request.resource.data.echoId) == request.auth.uid &&
+          (request.resource.data.echoId in get(/databases/$(database)/documents/echoRooms/$(roomId)).data.voices ||
+            request.resource.data.echoId in get(/databases/$(database)/documents/echoRooms/$(roomId)).data.helpers);
+      }
+
+      // Messages carry the line's id, never the student's uid
+      match /messages/{messageId} {
+        allow read: if isAuthenticated() && member().echoId is string;
+        allow create: if isAuthenticated() &&
+          request.resource.data.keys().hasOnly(['echoId', 'text', 'createdAt']) &&
+          request.resource.data.echoId == member().echoId &&
+          request.resource.data.text is string &&
+          request.resource.data.text.size() > 0 &&
+          request.resource.data.text.size() <= 1000 &&
+          request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // A student may choose to show their real profile name
+      match /names/{echoId} {
+        allow read: if isAuthenticated() && member().echoId is string;
+        allow create: if isAuthenticated() &&
+          echoId == member().echoId &&
+          request.resource.data.keys().hasOnly(['name']) &&
+          request.resource.data.name == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayName;
+        allow update, delete: if false;
+      }
+    }
+
     // =========================================================================
     // 6. APPLICATIONS COLLECTION (ADMISSIONS & INTERNSHIPS)
     // Only the applying student or university admissions reps can access.
