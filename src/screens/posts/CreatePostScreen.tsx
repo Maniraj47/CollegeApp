@@ -4,10 +4,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { launchImageLibrary } from '../../services/imagePicker';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
-import { ref, uploadString, getDownloadURL } from 'firebase/storage';
-import { firestore, storage } from '../../config/firebaseConfig';
+import { firestore } from '../../config/firebaseConfig';
 import { useAuth } from '../../hooks/useAuth';
 import { avatarUrl } from '../../utils/avatar';
+import { compressPhoto } from '../../utils/compressPhoto';
 
 const CATEGORIES = ['Textbooks', 'Dorm Essentials', 'Tutoring Services', 'Electronics'];
 
@@ -61,7 +61,6 @@ const CreatePostScreen = () => {
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState('');
   const [imageUri, setImageUri] = useState<string | null>(null);
-  const [imageBase64, setImageBase64] = useState<string | null>(null);
   
   const [loading, setLoading] = useState(false);
 
@@ -69,42 +68,35 @@ const CreatePostScreen = () => {
     const result = await launchImageLibrary({
       mediaType: 'photo',
       quality: 0.8,
-      includeBase64: true,
+      includeBase64: false,
     });
 
     if (result.didCancel || !result.assets || result.assets.length === 0) {
       return;
     }
     setImageUri(result.assets[0].uri || null);
-    setImageBase64(result.assets[0].base64 || null);
-  };
-
-  const uploadImageAsync = async (base64Str: string) => {
-    const filename = `products/${Date.now()}_${user?.uid}.jpg`;
-    const storageRef = ref(storage, filename);
-    await uploadString(storageRef, base64Str, 'base64');
-    return await getDownloadURL(storageRef);
   };
 
   const handlePost = async () => {
-    if (!title || !description || !price || !category || !imageUri) {
+    if (!title.trim() || !description.trim() || !price.trim() || !category || !imageUri) {
       Alert.alert('Missing Fields', 'Please fill out all fields and select an image.');
+      return;
+    }
+    if (!(Number(price) > 0)) {
+      Alert.alert('Check the price', 'Enter the price as a number, for example 500.');
       return;
     }
     
     setLoading(true);
     try {
-      let imageUrl = '';
-      if (imageBase64) {
-        imageUrl = await uploadImageAsync(imageBase64);
-      }
-      
+      const image = await compressPhoto(imageUri);
+
       await addDoc(collection(firestore, 'products'), {
         title: title.trim(),
         description: description.trim(),
         price: `₹${price.trim()}`,
         category,
-        image: imageUrl,
+        image,
         sellerId: user?.uid,
         sellerName: userData?.displayName || user?.displayName || 'Student',
         sellerAvatar: avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName),
@@ -120,7 +112,7 @@ const CreatePostScreen = () => {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <Pressable onPress={() => navigation.goBack()}>
           <Text style={styles.headerBtn}>Cancel</Text>
@@ -130,8 +122,9 @@ const CreatePostScreen = () => {
           {loading ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.postBtnText}>Post</Text>}
         </Pressable>
       </View>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <ScrollView style={styles.content}>
+      {/* On iOS the ScrollView moves the focused box above the keyboard */}
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? undefined : 'height'} style={{ flex: 1 }}>
+        <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           
           <Pressable style={styles.imagePicker} onPress={pickImage}>
             {imageUri ? (
@@ -151,6 +144,7 @@ const CreatePostScreen = () => {
                 style={styles.input}
                 placeholder="What are you selling?"
                 placeholderTextColor="#9ca3af"
+                maxLength={150}
                 value={title}
                 onChangeText={setTitle}
               />
@@ -197,7 +191,8 @@ const CreatePostScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#f7f9fb' },
+  safeArea: { flex: 1, backgroundColor: '#ffffff' },
+  page: { backgroundColor: '#f7f9fb' },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -209,10 +204,10 @@ const styles = StyleSheet.create({
     borderBottomColor: '#e5e7eb',
   },
   headerBtn: { fontSize: 16, color: '#434656' },
-  headerTitle: { fontSize: 18, fontWeight: '700', color: '#191c1e' },
+  headerTitle: { fontSize: 18, fontWeight: '700', color: '#191c1e', position: 'absolute', left: 0, right: 0, textAlign: 'center', pointerEvents: 'none' },
   postBtn: { backgroundColor: '#0052ff', paddingHorizontal: 20, paddingVertical: 8, borderRadius: 16 },
   postBtnText: { color: 'white', fontWeight: '700' },
-  content: { padding: 16 },
+  content: { padding: 16, paddingBottom: 40 },
   
   imagePicker: { width: '100%', height: 240, backgroundColor: '#eceef0', borderRadius: 16, overflow: 'hidden', marginBottom: 24 },
   imagePlaceholder: { flex: 1, justifyContent: 'center', alignItems: 'center' },

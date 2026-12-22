@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, firestore } from '../config/firebaseConfig';
@@ -11,6 +11,30 @@ import { MessagesPage } from './pages/MessagesPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { AuthPage } from './pages/AuthPage';
 import './styles/web.css';
+
+const PageNotLoaded = () => <p role="alert">Could not load this page. Check your connection and reload.</p>;
+// Loaded on first use: they bring the language model with them.
+const EchoPage = lazy(() => import('./pages/EchoPage').catch(() => ({ default: PageNotLoaded })));
+const PulsePage = lazy(() => import('./pages/PulsePage').catch(() => ({ default: PageNotLoaded })));
+
+const getPageTitle = (tab: WebTab): { title: string; subtitle: string; search?: string } => {
+  switch (tab) {
+    case 'dashboard':
+      return { title: 'Campus Community', subtitle: 'What students are talking about right now', search: 'Search posts...' };
+    case 'echo':
+      return { title: 'Echo', subtitle: 'Say it once. People who mean the same find you' };
+    case 'pulse':
+      return { title: 'Campus Pulse', subtitle: 'What students need this week, without names' };
+    case 'marketplace':
+      return { title: 'Campus Marketplace', subtitle: 'Buy and sell on campus', search: 'Search items...' };
+    case 'directory':
+      return { title: 'Student Directory', subtitle: 'Find students by name or department', search: 'Search students...' };
+    case 'messages':
+      return { title: 'Campus Messaging', subtitle: 'Live chat with students and sellers' };
+    case 'profile':
+      return { title: 'My Profile', subtitle: 'Your student details' };
+  }
+};
 
 export const AppWeb: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<any>(null);
@@ -27,7 +51,11 @@ export const AppWeb: React.FC = () => {
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       if (!user) {
+        // The next person to sign in starts fresh
         setUserData(null);
+        setCurrentTab('dashboard');
+        setActiveChatTarget(null);
+        setSearchQuery('');
       }
       setAuthLoading(false);
     });
@@ -56,6 +84,7 @@ export const AppWeb: React.FC = () => {
   const handleInitiateChat = (userId: string, userName: string, userAvatar?: string) => {
     setActiveChatTarget({ userId, userName, userAvatar });
     setCurrentTab('messages');
+    setSearchQuery('');
   };
 
   const handleLogout = async () => {
@@ -66,21 +95,6 @@ export const AppWeb: React.FC = () => {
     }
     setCurrentUser(null);
     setUserData(null);
-  };
-
-  const getPageTitle = (tab: WebTab) => {
-    switch (tab) {
-      case 'dashboard':
-        return { title: 'Campus Community', subtitle: 'Live student feed, university announcements, and campus updates' };
-      case 'marketplace':
-        return { title: 'Campus Marketplace', subtitle: 'Buy, sell, and trade textbooks, dorm items, and electronics' };
-      case 'directory':
-        return { title: 'Student & Faculty Directory', subtitle: 'Find peers by major, connect with advisors, and grow your network' };
-      case 'messages':
-        return { title: 'Campus Messaging', subtitle: 'Real-time messages with students, sellers, and study partners' };
-      case 'profile':
-        return { title: 'Academic Profile', subtitle: 'Manage your student details, enrollment, and verification status' };
-    }
   };
 
   if (authLoading) {
@@ -109,7 +123,7 @@ export const AppWeb: React.FC = () => {
     return <AuthPage />;
   }
 
-  const { title, subtitle } = getPageTitle(currentTab);
+  const { title, subtitle, search } = getPageTitle(currentTab);
 
   return (
     <div className="app-container">
@@ -130,18 +144,32 @@ export const AppWeb: React.FC = () => {
         <Header
           title={title}
           subtitle={subtitle}
+          searchPlaceholder={search}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           onNewListing={currentTab === 'marketplace' ? () => setIsCreateListingOpen(true) : undefined}
         />
 
-        <main className="page-body">
+        {/* The key makes every page open at the top, not where the last one was scrolled to */}
+        <main className="page-body" key={currentTab}>
           {currentTab === 'dashboard' && (
             <DashboardPage
               searchQuery={searchQuery}
               user={currentUser}
               userData={userData}
             />
+          )}
+
+          {currentTab === 'echo' && (
+            <Suspense fallback={<p>Loading Echo...</p>}>
+              <EchoPage user={currentUser} userData={userData} />
+            </Suspense>
+          )}
+
+          {currentTab === 'pulse' && (
+            <Suspense fallback={<p>Loading Campus Pulse...</p>}>
+              <PulsePage />
+            </Suspense>
           )}
 
           {currentTab === 'marketplace' && (

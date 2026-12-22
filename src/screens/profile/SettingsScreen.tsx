@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Switch, Alert, Image } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '../../config/firebaseConfig';
+import ChangeNameModal from '../../components/ChangeNameModal';
 import { useAuth } from '../../hooks/useAuth';
 import { avatarUrl } from '../../utils/avatar';
+import { getAuthErrorMessage } from '../../utils/authHelpers';
 
 const C = {
   background: '#f7f9fb',
@@ -18,85 +22,62 @@ const C = {
 };
 
 
+const sendReset = async (email: string) => {
+  try {
+    await sendPasswordResetEmail(auth, email);
+    Alert.alert('Check your inbox', `We sent a link to ${email}. Open it to set a new password.`);
+  } catch (err) {
+    Alert.alert('Email not sent', getAuthErrorMessage(err, 'Please try again.'));
+  }
+};
+
 const SettingsScreen = () => {
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isNameOpen, setIsNameOpen] = useState(false);
   const navigation = useNavigation<any>();
   const { user, userData, logout } = useAuth();
   const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName);
 
+  const handleChangePassword = () => {
+    const email = user?.email;
+    if (!email) return;
+    Alert.alert('Change Password', `We will email a secure link to ${email}.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Send Link', onPress: () => sendReset(email) },
+    ]);
+  };
+
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable style={styles.iconBtn}>
-          <Text style={styles.menuIcon}>≡</Text>
+        <Pressable style={styles.iconBtn} onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back">
+          <Text style={styles.menuIcon}>←</Text>
         </Pressable>
-        <Text style={styles.headerTitle}>CollegeHub</Text>
-        <Pressable onPress={() => navigation.navigate('Profile')}>
+        <Text style={styles.headerTitle}>College Hub</Text>
+        <Pressable onPress={() => navigation.goBack()}>
           <Image source={{ uri: myAvatar }} style={styles.profileAvatar} />
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
         <Text style={styles.screenTitle}>Settings</Text>
 
         {/* Account Section */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Account</Text>
           <View style={styles.card}>
-            <Pressable style={styles.row} onPress={() => Alert.prompt('Change Username', 'Enter your new username:')}>
+            <Pressable style={styles.row} onPress={() => setIsNameOpen(true)} accessibilityRole="button">
               <View style={styles.rowLeft}>
                 <Text style={styles.icon}>👤</Text>
-                <Text style={styles.rowText}>Change Username</Text>
+                <Text style={styles.rowText}>Change Name</Text>
               </View>
               <Text style={styles.chevron}>›</Text>
             </Pressable>
             <View style={styles.divider} />
-            <Pressable style={styles.row} onPress={() => Alert.prompt('Change Password', 'Enter your new password:')}>
+            <Pressable style={styles.row} onPress={handleChangePassword} accessibilityRole="button">
               <View style={styles.rowLeft}>
                 <Text style={styles.icon}>🔒</Text>
                 <Text style={styles.rowText}>Change Password</Text>
-              </View>
-              <Text style={styles.chevron}>›</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Preferences Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Preferences</Text>
-          <View style={styles.card}>
-            <View style={styles.row}>
-              <View style={styles.rowLeft}>
-                <Text style={styles.icon}>🌙</Text>
-                <Text style={styles.rowText}>Dark Mode</Text>
-              </View>
-              <Switch 
-                value={isDarkMode} 
-                onValueChange={setIsDarkMode} 
-                trackColor={{ false: '#d1d5db', true: C.primary }}
-                thumbColor={'#ffffff'}
-              />
-            </View>
-            <View style={styles.divider} />
-            <Pressable style={styles.row} onPress={() => Alert.alert('Notification Preferences', 'Choose how you want to be notified.')}>
-              <View style={styles.rowLeft}>
-                <Text style={styles.icon}>🔔</Text>
-                <Text style={styles.rowText}>Notification Preferences</Text>
-              </View>
-              <Text style={styles.chevron}>›</Text>
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Privacy Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Privacy</Text>
-          <View style={styles.card}>
-            <Pressable style={styles.row} onPress={() => Alert.alert('Privacy Settings', 'Manage your privacy and security.')}>
-              <View style={styles.rowLeft}>
-                <Text style={styles.icon}>🛡️</Text>
-                <Text style={styles.rowText}>Privacy Settings</Text>
               </View>
               <Text style={styles.chevron}>›</Text>
             </Pressable>
@@ -122,6 +103,14 @@ const SettingsScreen = () => {
         </Pressable>
 
       </ScrollView>
+
+      {isNameOpen && user ? (
+        <ChangeNameModal
+          uid={user.uid}
+          currentName={userData?.displayName || user.displayName || ''}
+          onClose={() => setIsNameOpen(false)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 };
@@ -147,7 +136,8 @@ const styles = StyleSheet.create({
     borderColor: C.primaryContainer,
   },
   
-  content: { padding: 20, paddingBottom: 120, backgroundColor: C.background },
+  scroll: { backgroundColor: C.background },
+  content: { padding: 20, paddingBottom: 40 },
   screenTitle: { fontSize: 32, fontWeight: '700', color: C.onSurface, marginBottom: 24 },
   
   section: { marginBottom: 24 },

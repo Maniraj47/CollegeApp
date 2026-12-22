@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type WebTab = 'dashboard' | 'marketplace' | 'directory' | 'messages' | 'profile';
+export type WebTab = 'dashboard' | 'echo' | 'pulse' | 'marketplace' | 'directory' | 'messages' | 'profile';
 
 interface SidebarProps {
   currentTab: WebTab;
@@ -13,6 +13,8 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user, userData, onLogout }) => {
   const navItems: { id: WebTab; label: string; icon: string; count?: number }[] = [
     { id: 'dashboard', label: 'Campus Feed', icon: '🏛️' },
+    { id: 'echo', label: 'Echo', icon: '📡' },
+    { id: 'pulse', label: 'Campus Pulse', icon: '📈' },
     { id: 'marketplace', label: 'Marketplace', icon: '🛍️' },
     { id: 'directory', label: 'Student Directory', icon: '👥' },
     { id: 'messages', label: 'Messages', icon: '💬' },
@@ -31,7 +33,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
       zIndex: 20,
     }}>
       {/* Brand Header */}
-      <div style={{
+      <div className="sidebar-brand" style={{
         height: 'var(--header-height)',
         display: 'flex',
         alignItems: 'center',
@@ -52,7 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
         }}>
           🎓
         </div>
-        <div>
+        <div className="sidebar-text">
           <h1 style={{
             color: '#FFFFFF',
             fontSize: '17px',
@@ -75,14 +77,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
       </div>
 
       {/* Nav List */}
-      <nav style={{
+      <nav className="sidebar-nav" style={{
         flex: 1,
         padding: '24px 16px',
         display: 'flex',
         flexDirection: 'column',
         gap: '6px',
       }}>
-        <div style={{
+        <div className="sidebar-text" style={{
           fontSize: '11px',
           fontWeight: 700,
           color: 'rgba(255, 255, 255, 0.4)',
@@ -100,6 +102,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
               type="button"
               key={item.id}
               onClick={() => onSelectTab(item.id)}
+              title={item.label}
+              aria-label={item.label}
+              aria-current={isActive ? 'page' : undefined}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -125,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
               }}
             >
               <span style={{ fontSize: '18px' }}>{item.icon}</span>
-              <span style={{ flex: 1 }}>{item.label}</span>
+              <span className="sidebar-text" style={{ flex: 1 }}>{item.label}</span>
               {item.count ? (
                 <span style={{
                   backgroundColor: isActive ? 'rgba(255, 255, 255, 0.25)' : 'var(--primary)',
@@ -144,7 +149,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
       </nav>
 
       {/* Quick Campus Links */}
-      <div style={{
+      <div className="sidebar-support" style={{
         padding: '16px',
         margin: '0 16px 16px 16px',
         backgroundColor: 'rgba(255, 255, 255, 0.04)',
@@ -154,30 +159,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
         <div style={{ fontSize: '12px', fontWeight: 700, color: '#FFFFFF', marginBottom: '4px' }}>
           🏫 Campus Support
         </div>
-        <p style={{ fontSize: '11px', color: 'var(--text-light)', lineHeight: 1.4, marginBottom: '10px' }}>
-          Need academic help or campus emergency assistance?
+        <p style={{ fontSize: '12px', color: 'var(--text-light)', lineHeight: 1.7 }}>
+          Emergency: <a href="tel:112" style={{ color: '#FFFFFF', fontWeight: 700 }}>112</a><br />
+          Mental health (Tele-MANAS): <a href="tel:14416" style={{ color: '#FFFFFF', fontWeight: 700 }}>14416</a>
         </p>
-        <button
-          type="button"
-          onClick={() => alert('Campus Helpline: +1 (800) 555-CAMPUS\nIT Desk: support@college.edu')}
-          style={{
-            background: 'rgba(255, 255, 255, 0.1)',
-            border: 'none',
-            color: '#FFFFFF',
-            fontSize: '11px',
-            fontWeight: 600,
-            padding: '6px 10px',
-            borderRadius: 'var(--radius-sm)',
-            cursor: 'pointer',
-            width: '100%',
-          }}
-        >
-          📞 View Helplines
-        </button>
       </div>
 
       {/* Bottom Profile info */}
-      <div style={{
+      <div className="sidebar-user" style={{
         padding: '16px 20px',
         borderTop: '1px solid rgba(255, 255, 255, 0.08)',
         display: 'flex',
@@ -196,7 +185,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
             backgroundColor: '#ffffff',
           }}
         />
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="sidebar-text" style={{ flex: 1, minWidth: 0 }}>
           <div style={{
             color: '#FFFFFF',
             fontSize: '13px',
@@ -214,7 +203,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
           }}>
-            {user?.email || 'student@saveetha.com'}
+            {user?.email}
           </div>
         </div>
 
@@ -223,6 +212,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, user,
             type="button"
             onClick={onLogout}
             title="Sign Out"
+            aria-label="Sign out"
             style={{
               background: 'none',
               border: 'none',

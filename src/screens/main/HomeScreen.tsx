@@ -1,11 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, Pressable, Platform, Alert, Share, Modal, TextInput, KeyboardAvoidingView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, Pressable, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
+import { collection, query, orderBy, onSnapshot, doc, updateDoc, arrayUnion, arrayRemove, increment } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
 import { useAuth } from '../../hooks/useAuth';
 import { avatarUrl } from '../../utils/avatar';
+import { TAB_BAR_SPACE } from '../../utils/layout';
+import { timeLabel } from '../../utils/timeLabel';
+import CommentsModal from '../../components/CommentsModal';
+import PostOptionsModal, { sharePost } from '../../components/PostOptionsModal';
 
 const C = {
   background: '#f7f9fb',
@@ -19,35 +23,18 @@ const C = {
   outline: '#737688',
 };
 
-const INITIAL_POLL = {
-  id: '2',
-  user: 'Campus Poll',
-  verified: true,
-  time: 'Today',
-  location: 'Campus Wide',
-  avatar: avatarUrl(null, 'Campus Poll'),
-  text: "Midterms next week! Where's the best spot to cram tonight? 📚☕️",
-  poll: [
-    { label: 'Main Library (Quiet Floor)', percent: 65, active: false },
-    { label: 'Student Union Lounge', percent: 20, active: false },
-    { label: 'Campus Coffee Shop', percent: 15, active: false },
-  ],
-  votes: 342,
-  likes: 45,
-  comments: 12,
+const STATUS_TEXT = {
+  loading: 'Loading posts...',
+  ready: 'No posts yet. Tap ➕ to share the first one.',
+  failed: 'Could not load posts. Please check your connection.',
 };
 
 const HomeScreen = () => {
   const navigation = useNavigation<any>();
   const { user, userData } = useAuth();
   const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName);
-  const [poll, setPoll] = useState(INITIAL_POLL.poll);
-  const [pollVotes, setPollVotes] = useState(INITIAL_POLL.votes);
-  const [hasVoted, setHasVoted] = useState(false);
-  
   const [posts, setPosts] = useState<any[]>([]);
-  const [pollLikes, setPollLikes] = useState(INITIAL_POLL.likes);
-  const [pollCommentCount, setPollCommentCount] = useState(INITIAL_POLL.comments);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading');
 
   // Fetch real posts from Firestore
   useEffect(() => {
@@ -55,112 +42,64 @@ const HomeScreen = () => {
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const realPosts = snapshot.docs.map(doc => ({
         id: doc.id,
+        authorId: doc.data().authorId,
         user: doc.data().authorName || 'Student',
         verified: true,
-        time: doc.data().createdAt?.toDate ? new Date(doc.data().createdAt.toDate()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent',
+        time: timeLabel(doc.data().createdAt),
         location: doc.data().authorDepartment || 'Campus',
         avatar: avatarUrl(doc.data().authorAvatar, doc.data().authorName),
         text: doc.data().content || '',
         image: doc.data().imageUrl || null,
         likes: doc.data().likesCount || 0,
+        likedBy: doc.data().likedBy || [],
         comments: doc.data().commentsCount || 0,
       }));
       setPosts(realPosts);
+      setStatus('ready');
     }, (err) => {
       console.warn('Error fetching posts:', err);
+      setStatus('failed');
     });
 
     return () => unsubscribe();
   }, []);
 
-  // Comments modal state
-  const [isCommentsVisible, setIsCommentsVisible] = useState(false);
-  const [currentPostId, setCurrentPostId] = useState<string | null>(null);
-  
-  // Options modal state
-  const [isOptionsVisible, setIsOptionsVisible] = useState(false);
-  const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  // Post whose comments are open
+  const [commentsPostId, setCommentsPostId] = useState<string | null>(null);
 
-  const [newCommentText, setNewCommentText] = useState('');
-  const [postComments, setPostComments] = useState<{ [key: string]: { id: string, text: string, user: string }[] }>({
-    '1': [{ id: 'c1', text: 'Tailgating at Lot B sounds great!', user: 'David' }, { id: 'c2', text: 'See you there', user: 'Alex' }],
-    '2': [{ id: 'c3', text: 'Library is packed rn', user: 'Charlie' }]
+  // Post whose options sheet is open
+  const [optionsPost, setOptionsPost] = useState<any | null>(null);
+
+  // The posts listener above shows the new count as soon as this is written.
+  const handleLike = async (post: any) => {
+    if (!user) return;
+    const isLiked = post.likedBy.includes(user.uid);
+    try {
+      await updateDoc(doc(firestore, 'posts', post.id), {
+        likedBy: isLiked ? arrayRemove(user.uid) : arrayUnion(user.uid),
+        likesCount: increment(isLiked ? -1 : 1),
+      });
+    } catch (err) {
+      console.warn('Error saving like:', err);
+      Alert.alert('Like not saved', 'Please check your connection and try again.');
+    }
+  };
+
+  const handleFAB = () => navigation.navigate('CreateFeedPost');
+
+  const openAuthorChat = (post: any) => navigation.navigate('ChatDetail', {
+    chat: { id: post.authorId, recipientId: post.authorId, name: post.user, avatar: post.avatar },
   });
 
-  const handleVote = (index: number) => {
-    if (hasVoted) return; // Prevent multiple votes
-    
-    // Simple visual update for the demo
-    const newPoll = poll.map((opt, i) => {
-      if (i === index) {
-        return { ...opt, active: true, percent: Math.min(100, opt.percent + 2) };
-      }
-      return { ...opt, active: false };
-    });
-    setPoll(newPoll);
-    setPollVotes(pollVotes + 1);
-    setHasVoted(true);
-    Alert.alert('Vote Cast', `You voted for: ${poll[index].label}`);
-  };
-
-  const handleLike = (id: string, isPoll: boolean = false) => {
-    if (isPoll) {
-       setPollLikes(prev => prev + 1);
-    } else {
-       setPosts(posts.map(p => p.id === id ? { ...p, likes: p.likes + 1 } : p));
-    }
-  };
-
-  const handleShare = async () => {
-    try {
-      await Share.share({
-        message: 'Check out this post on College Hub!',
-      });
-    } catch (error: any) {
-      Alert.alert(error.message);
-    }
-  };
-
-  const handleComment = (id: string) => {
-    setCurrentPostId(id);
-    setIsCommentsVisible(true);
-  };
-
-  const submitComment = () => {
-    if (!newCommentText.trim() || !currentPostId) return;
-    const newComment = { id: Date.now().toString(), text: newCommentText, user: 'Me' };
-    setPostComments({
-      ...postComments,
-      [currentPostId]: [...(postComments[currentPostId] || []), newComment]
-    });
-    
-    if (currentPostId === INITIAL_POLL.id) {
-       setPollCommentCount(prev => prev + 1);
-    } else {
-       setPosts(posts.map(p => p.id === currentPostId ? { ...p, comments: p.comments + 1 } : p));
-    }
-    
-    setNewCommentText('');
-  };
-
-  const handleNotification = () => Alert.alert('Notifications', 'You have no new notifications right now.');
-  const handleSearch = () => Alert.alert('Search', 'Search feature coming soon!');
-  const handleFAB = () => navigation.navigate('CreatePost');
-
-  const handleMoreOptions = (id: string) => {
-    setSelectedPostId(id);
-    setIsOptionsVisible(true);
-  };
-
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable style={styles.iconBtn} onPress={handleFAB}>
+        <Pressable style={styles.iconBtn} onPress={handleFAB} hitSlop={8} accessibilityRole="button" accessibilityLabel="New post">
           <Text style={styles.iconTxt}>➕</Text>
         </Pressable>
         <Text style={styles.headerTitle}>College Hub</Text>
-        <Pressable style={styles.profileBtn} onPress={() => navigation.navigate('Profile')}>
+        <Pressable style={styles.profileBtn} onPress={() => navigation.navigate('Profile')} hitSlop={8} accessibilityRole="button" accessibilityLabel="My profile">
           <Image
             source={{ uri: myAvatar }}
             style={styles.profileAvatar}
@@ -168,174 +107,62 @@ const HomeScreen = () => {
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        
-        {/* Post 1: Image */}
+      <ScrollView style={styles.page} contentContainerStyle={styles.scrollContent}>
+        {status !== 'ready' || posts.length === 0 ? (
+          <Text style={styles.status}>{STATUS_TEXT[status]}</Text>
+        ) : null}
         {posts.map(post => (
           <View key={post.id} style={styles.card}>
             <View style={styles.cardHeader}>
               <View style={styles.cardUser}>
                 <Image source={{ uri: avatarUrl(post.authorAvatar || post.avatar, post.user) }} style={styles.avatar} />
-                <View>
+                <View style={styles.cardUserText}>
                   <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                    <Text style={styles.userName}>{post.authorName || post.user || 'Student'}</Text>
+                    <Text style={styles.userName} numberOfLines={1}>{post.authorName || post.user || 'Student'}</Text>
                     {post.verified && <View style={styles.badge}><Text style={styles.badgeText}>✓</Text></View>}
                   </View>
                   <Text style={styles.timeLocation}>{post.time || 'Just now'} • {post.location || 'Campus'}</Text>
                 </View>
               </View>
-              <Pressable onPress={() => handleMoreOptions(post.id)}><Text style={styles.moreIcon}>•••</Text></Pressable>
+              <Pressable onPress={() => setOptionsPost(post)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Post options"><Text style={styles.moreIcon}>•••</Text></Pressable>
             </View>
             {post.text ? <Text style={styles.postText}>{post.text}</Text> : null}
             {post.image || post.imageUrl ? <Image source={{ uri: post.image || post.imageUrl }} style={styles.postImage} /> : null}
             <View style={styles.actions}>
-              <Pressable style={styles.actionChip} onPress={() => handleLike(post.id)}>
-                <Text style={styles.actionIcon}>❤️</Text>
+              <Pressable style={styles.actionChip} onPress={() => handleLike(post)} accessibilityRole="button" accessibilityLabel={`Like, ${post.likes}`}>
+                <Text style={styles.actionIcon}>{post.likedBy.includes(user?.uid) ? '❤️' : '🤍'}</Text>
                 <Text style={styles.actionNumber}>{post.likes}</Text>
               </Pressable>
-              <Pressable style={styles.actionChip} onPress={() => handleComment(post.id)}>
+              <Pressable style={styles.actionChip} onPress={() => setCommentsPostId(post.id)} accessibilityRole="button" accessibilityLabel={`Comments, ${post.comments}`}>
                 <Text style={styles.actionIcon}>💬</Text>
                 <Text style={styles.actionNumber}>{post.comments}</Text>
               </Pressable>
-              <Pressable style={[styles.actionChip, { marginLeft: 'auto' }]} onPress={handleShare}>
+              <Pressable style={[styles.actionChip, { marginLeft: 'auto' }]} onPress={() => sharePost(post)} accessibilityRole="button" accessibilityLabel="Share">
                 <Text style={styles.actionIcon}>↗️</Text>
               </Pressable>
             </View>
           </View>
         ))}
 
-        {/* Post 2: Poll */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={styles.cardUser}>
-              <Image source={{ uri: INITIAL_POLL.avatar }} style={styles.avatar} />
-              <View>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text style={styles.userName}>{INITIAL_POLL.user}</Text>
-                  {INITIAL_POLL.verified && <View style={styles.badge}><Text style={styles.badgeText}>✓</Text></View>}
-                </View>
-                <Text style={styles.timeLocation}>{INITIAL_POLL.time} • {INITIAL_POLL.location}</Text>
-              </View>
-            </View>
-            <Pressable onPress={() => handleMoreOptions(INITIAL_POLL.id)}><Text style={styles.moreIcon}>•••</Text></Pressable>
-          </View>
-          <Text style={[styles.postText, { fontWeight: '600' }]}>{INITIAL_POLL.text}</Text>
-          
-          <View style={styles.pollContainer}>
-            {poll.map((opt, i) => (
-              <Pressable 
-                key={i} 
-                style={({ pressed }) => [styles.pollOption, pressed && !hasVoted && { opacity: 0.7 }]} 
-                onPress={() => handleVote(i)}
-                disabled={hasVoted}
-              >
-                <View style={[styles.pollFill, { width: `${opt.percent}%`, backgroundColor: opt.active ? 'rgba(0,62,199,0.1)' : C.surfaceContainer }]} />
-                <View style={styles.pollContent}>
-                  <Text style={styles.pollLabel}>{opt.label}</Text>
-                  <Text style={[styles.pollPercent, opt.active && { color: C.primary, fontWeight: '700' }]}>{opt.percent}%</Text>
-                </View>
-              </Pressable>
-            ))}
-            <Text style={styles.pollFooter}>{pollVotes} votes • 2 hours left</Text>
-          </View>
-
-          <View style={styles.actions}>
-            <Pressable style={styles.actionChip} onPress={() => handleLike(INITIAL_POLL.id, true)}>
-              <Text style={styles.actionIcon}>❤️</Text>
-              <Text style={styles.actionNumber}>{pollLikes}</Text>
-            </Pressable>
-            <Pressable style={styles.actionChip} onPress={() => handleComment(INITIAL_POLL.id)}>
-              <Text style={styles.actionIcon}>💬</Text>
-              <Text style={styles.actionNumber}>{pollCommentCount}</Text>
-            </Pressable>
-            <Pressable style={[styles.actionChip, { marginLeft: 'auto' }]} onPress={handleShare}>
-              <Text style={styles.actionIcon}>↗️</Text>
-            </Pressable>
-          </View>
-        </View>
-        
-        {/* Spacer for bottom nav */}
-        <View style={{ height: 20 }} />
       </ScrollView>
 
-      {/* Comments Modal */}
-      <Modal
-        visible={isCommentsVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setIsCommentsVisible(false)}
-      >
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.modalContainer}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Comments</Text>
-              <Pressable onPress={() => setIsCommentsVisible(false)}>
-                <Text style={styles.closeBtn}>Close</Text>
-              </Pressable>
-            </View>
-            <ScrollView style={styles.commentsList}>
-              {(currentPostId && postComments[currentPostId]) ? (
-                postComments[currentPostId].map(comment => (
-                  <View key={comment.id} style={styles.commentItem}>
-                    <Text style={styles.commentUser}>{comment.user}</Text>
-                    <Text style={styles.commentText}>{comment.text}</Text>
-                  </View>
-                ))
-              ) : (
-                <Text style={styles.noCommentsTxt}>No comments yet. Be the first!</Text>
-              )}
-            </ScrollView>
-            <View style={styles.commentInputContainer}>
-              <TextInput
-                style={styles.commentInput}
-                placeholder="Write a comment..."
-                value={newCommentText}
-                onChangeText={setNewCommentText}
-              />
-              <Pressable onPress={submitComment} style={styles.submitCommentBtn}>
-                <Text style={styles.submitCommentTxt}>Post</Text>
-              </Pressable>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+      {commentsPostId ? <CommentsModal postId={commentsPostId} onClose={() => setCommentsPostId(null)} /> : null}
 
-      {/* Post Options Modal */}
-      <Modal
-        visible={isOptionsVisible}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setIsOptionsVisible(false)}
-      >
-        <Pressable style={styles.modalContainer} onPress={() => setIsOptionsVisible(false)}>
-          <View style={styles.optionsContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Post Options</Text>
-            </View>
-            <Pressable style={styles.optionItem} onPress={() => { Alert.alert('Saved', 'Post saved to your bookmarks.'); setIsOptionsVisible(false); }}>
-              <Text style={styles.optionText}>🔖 Save Post</Text>
-            </Pressable>
-            <Pressable style={styles.optionItem} onPress={() => { Alert.alert('Copied', 'Link copied to clipboard.'); setIsOptionsVisible(false); }}>
-              <Text style={styles.optionText}>🔗 Copy Link</Text>
-            </Pressable>
-            <Pressable style={styles.optionItem} onPress={() => { Alert.alert('Not Interested', 'We will show fewer posts like this.'); setIsOptionsVisible(false); }}>
-              <Text style={styles.optionText}>🚫 Not interested</Text>
-            </Pressable>
-            <Pressable style={styles.optionItem} onPress={() => { Alert.alert('Reported', 'Thank you for reporting this post.'); setIsOptionsVisible(false); }}>
-              <Text style={[styles.optionText, { color: '#d93025' }]}>🚩 Report</Text>
-            </Pressable>
-            <Pressable style={styles.cancelOptionBtn} onPress={() => setIsOptionsVisible(false)}>
-              <Text style={styles.cancelOptionTxt}>Cancel</Text>
-            </Pressable>
-          </View>
-        </Pressable>
-      </Modal>
+      {optionsPost ? (
+        <PostOptionsModal
+          post={optionsPost}
+          isOwn={optionsPost.authorId === user?.uid}
+          onMessageAuthor={() => openAuthorChat(optionsPost)}
+          onClose={() => setOptionsPost(null)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: C.background },
+  safeArea: { flex: 1, backgroundColor: C.surfaceLowest }, // same as the header
+  page: { backgroundColor: C.background },
   header: { 
     flexDirection: 'row', 
     justifyContent: 'space-between', 
@@ -352,7 +179,8 @@ const styles = StyleSheet.create({
   iconBtn: { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
   iconTxt: { fontSize: 18 },
   
-  scrollContent: { padding: 16, gap: 24 },
+  scrollContent: { padding: 16, paddingBottom: TAB_BAR_SPACE, gap: 24 },
+  status: { textAlign: 'center', color: C.outline, fontSize: 15, marginTop: 48 },
   
   card: {
     backgroundColor: C.surfaceLowest,
@@ -365,9 +193,10 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  cardUser: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  cardUser: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  cardUserText: { flex: 1, paddingRight: 12 },
   avatar: { width: 40, height: 40, borderRadius: 20 },
-  userName: { fontSize: 14, fontWeight: '600', color: C.onSurface, marginRight: 4 },
+  userName: { flexShrink: 1, fontSize: 14, fontWeight: '600', color: C.onSurface, marginRight: 4 },
   badge: { width: 14, height: 14, borderRadius: 7, backgroundColor: C.primaryContainer, justifyContent: 'center', alignItems: 'center' },
   badgeText: { color: 'white', fontSize: 8, fontWeight: 'bold' },
   timeLocation: { fontSize: 12, color: C.outline, marginTop: 2 },
@@ -380,36 +209,6 @@ const styles = StyleSheet.create({
   actionChip: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,62,199,0.08)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, gap: 6 },
   actionIcon: { fontSize: 16 },
   actionNumber: { fontSize: 14, fontWeight: '600', color: C.primary },
-  
-  pollContainer: { marginTop: 16, gap: 8 },
-  pollOption: { width: '100%', height: 48, backgroundColor: C.surfaceContainer, borderRadius: 12, overflow: 'hidden', justifyContent: 'center' },
-  pollFill: { position: 'absolute', left: 0, top: 0, bottom: 0 },
-  pollContent: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 12, alignItems: 'center' },
-  pollLabel: { fontSize: 14, fontWeight: '600', color: C.onSurface, zIndex: 10 },
-  pollPercent: { fontSize: 14, color: C.onSurfaceVariant, zIndex: 10 },
-  pollFooter: { fontSize: 12, color: C.outline, marginTop: 4 },
-  
-  // Modal styles
-  modalContainer: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.5)' },
-  modalContent: { backgroundColor: C.surfaceLowest, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 16, maxHeight: '80%', minHeight: '50%' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingBottom: 16, borderBottomWidth: 0.5, borderBottomColor: '#e5e7eb' },
-  modalTitle: { fontSize: 18, fontWeight: '700', color: C.onSurface },
-  closeBtn: { fontSize: 16, color: C.primary },
-  commentsList: { marginTop: 16, flex: 1 },
-  commentItem: { marginBottom: 12 },
-  commentUser: { fontSize: 14, fontWeight: '600', color: C.onSurface },
-  commentText: { fontSize: 14, color: C.onSurfaceVariant, marginTop: 4 },
-  noCommentsTxt: { textAlign: 'center', color: C.outline, marginTop: 32 },
-  commentInputContainer: { flexDirection: 'row', alignItems: 'center', marginTop: 16, borderTopWidth: 0.5, borderTopColor: '#e5e7eb', paddingTop: 16 },
-  commentInput: { flex: 1, backgroundColor: C.surfaceContainer, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10, fontSize: 14, color: C.onSurface },
-  submitCommentBtn: { marginLeft: 12, backgroundColor: C.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: 16 },
-  submitCommentTxt: { color: 'white', fontWeight: '600' },
-  
-  optionsContent: { backgroundColor: C.surfaceLowest, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 16, paddingBottom: 32 },
-  optionItem: { paddingVertical: 16, borderBottomWidth: 0.5, borderBottomColor: '#e5e7eb' },
-  optionText: { fontSize: 16, color: C.onSurface, fontWeight: '500' },
-  cancelOptionBtn: { marginTop: 16, alignItems: 'center', paddingVertical: 12, backgroundColor: C.surfaceContainer, borderRadius: 12 },
-  cancelOptionTxt: { fontSize: 16, fontWeight: '600', color: C.onSurface },
 });
 
 export default HomeScreen;

@@ -109,8 +109,9 @@ const OnboardingScreen = () => {
         { merge: true },
       );
       // onSnapshot listener in useAuth will automatically advance navigation
-    } catch (err: any) {
-      setError(err.message || 'Failed to complete setup');
+    } catch (err) {
+      console.warn('Error saving onboarding details:', err);
+      setError('Could not save your details. Please check your connection and try again.');
       setLoading(false);
     }
   };

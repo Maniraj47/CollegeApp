@@ -15,7 +15,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
 }) => {
   const [activeFilter, setActiveFilter] = useState('All');
   const [users, setUsers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   // Sync real registered users from Firestore 'users' collection
   useEffect(() => {
@@ -55,9 +55,9 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
 
     let filterPass = true;
     if (activeFilter === 'Engineering') {
-      filterPass = (u.department || '').toLowerCase().includes('eng') || (u.department || '').toLowerCase().includes('science');
-    } else if (activeFilter === 'Design & Business') {
-      filterPass = (u.department || '').toLowerCase().includes('design') || (u.department || '').toLowerCase().includes('business');
+      filterPass = ['CSE', 'ECE', 'EEE'].includes(u.department) || /engineering|computer science/i.test(u.department || '');
+    } else if (activeFilter === 'Bio-Tech') {
+      filterPass = /bio-?tech/i.test(u.department || '');
     }
 
     return searchPass && filterPass;
@@ -80,7 +80,7 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         boxShadow: 'var(--shadow-sm)',
       }}>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {['All', 'Engineering', 'Design & Business'].map((tab) => {
+          {['All', 'Engineering', 'Bio-Tech'].map((tab) => {
             const isActive = activeFilter === tab;
             return (
               <button
@@ -99,14 +99,14 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
                   transition: 'all 0.15s ease',
                 }}
               >
-                {tab === 'All' ? 'All Registered Members' : tab}
+                {tab === 'All' ? 'All Students' : tab}
               </button>
             );
           })}
         </div>
 
         <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>
-          {filtered.length} verified campus members
+          {filtered.length} {filtered.length === 1 ? 'student' : 'students'}
         </div>
       </div>
 
@@ -125,10 +125,10 @@ export const DirectoryPage: React.FC<DirectoryPageProps> = ({
         }}>
           <div style={{ fontSize: '40px', marginBottom: '12px' }}>👥</div>
           <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-main)', marginBottom: '8px' }}>
-            No other students registered yet
+            No students found
           </h3>
           <p style={{ fontSize: '14px', color: 'var(--text-muted)', maxWidth: '440px', margin: '0 auto 16px auto' }}>
-            Open an Incognito / private window to register another real user account, and you will see both students appear right here in real time!
+            Try another name or department.
           </p>
         </div>
       ) : (

@@ -48,7 +48,7 @@ const ProfileScreen = () => {
   ];
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <Pressable style={styles.iconBtn} onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back">
           <Text style={styles.iconTxt}>←</Text>
@@ -57,7 +57,7 @@ const ProfileScreen = () => {
         <View style={styles.iconBtn} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView style={styles.page} contentContainerStyle={styles.content}>
         <View style={styles.cover} />
 
         <View style={styles.profileSection}>
@@ -85,12 +85,12 @@ const ProfileScreen = () => {
 
         <Pressable
           style={styles.settingsCard}
-          onPress={() => navigation.navigate('MainTabs', { screen: 'Settings' })}
+          onPress={() => navigation.navigate('Settings')}
           accessibilityRole="button"
         >
           <Text style={styles.settingsIcon}>⚙️</Text>
           <View style={styles.flex}>
-            <Text style={styles.settingsTitle}>Preferences</Text>
+            <Text style={styles.settingsTitle}>Settings</Text>
             <Text style={styles.settingsSub}>Account & Security</Text>
           </View>
           <Text style={styles.chevron}>›</Text>
@@ -122,7 +122,8 @@ const ProfileScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: C.background },
+  safeArea: { flex: 1, backgroundColor: C.surfaceLowest }, // same as the header
+  page: { backgroundColor: C.background },
   flex: { flex: 1 },
   header: {
     flexDirection: 'row',
@@ -146,7 +147,7 @@ const styles = StyleSheet.create({
   mainAvatar: { width: '100%', height: '100%', borderRadius: 44 },
 
   infoRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 },
-  profileName: { fontSize: 24, fontWeight: '700', color: C.onSurface },
+  profileName: { flexShrink: 1, fontSize: 24, fontWeight: '700', color: C.onSurface },
   verifiedBadge: { width: 18, height: 18, borderRadius: 9, backgroundColor: C.primary, justifyContent: 'center', alignItems: 'center' },
   verifiedText: { color: 'white', fontSize: 10, fontWeight: 'bold' },
   profileSub: { fontSize: 14, color: C.onSurfaceVariant, fontWeight: '500' },

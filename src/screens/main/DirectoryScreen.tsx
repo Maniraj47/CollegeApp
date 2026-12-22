@@ -6,6 +6,7 @@ import { collection, onSnapshot } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
 import { useAuth } from '../../hooks/useAuth';
 import { avatarUrl } from '../../utils/avatar';
+import { TAB_BAR_SPACE } from '../../utils/layout';
 
 const C = {
   background: '#f7f9fb',
@@ -87,7 +88,7 @@ const DirectoryScreen = () => {
     return matchesSearch && matchesFilter;
   });
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <View style={styles.iconBtn} />
         <Text style={styles.headerTitle}>College Hub</Text>
@@ -96,7 +97,7 @@ const DirectoryScreen = () => {
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={styles.listHeader}>
           <Text style={styles.screenTitle}>Student Directory</Text>
           <Text style={styles.screenSub}>Connect with verified peers across campus.</Text>
@@ -176,17 +177,17 @@ const DirectoryScreen = () => {
               </Pressable>
             </View>
           )) : (
-            <Text style={{ textAlign: 'center', marginTop: 32, color: C.outline }}>No students found matching your criteria.</Text>
+            <Text style={{ textAlign: 'center', marginTop: 32, color: C.outline }}>{loading ? 'Loading students...' : 'No students found matching your criteria.'}</Text>
           )}
         </View>
-        <View style={{ height: 40 }} />
       </ScrollView>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: C.background },
+  safeArea: { flex: 1, backgroundColor: C.surfaceLowest }, // same as the header
+  page: { backgroundColor: C.background },
   header: { 
     flexDirection: 'row', 
     justifyContent: 'space-between', 
@@ -203,9 +204,9 @@ const styles = StyleSheet.create({
   iconBtn: { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
   iconTxt: { fontSize: 18 },
   
-  content: { paddingBottom: 24 },
+  content: { paddingBottom: TAB_BAR_SPACE },
   
-  listHeader: { padding: 20 },
+  listHeader: { padding: 16 },
   screenTitle: { fontSize: 28, fontWeight: '800', color: C.onSurface, marginBottom: 4 },
   screenSub: { fontSize: 16, color: C.onSurfaceVariant, marginBottom: 16 },
   
@@ -222,7 +223,7 @@ const styles = StyleSheet.create({
   grid: { paddingHorizontal: 16, gap: 16 },
   card: { backgroundColor: C.surfaceLowest, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: C.surfaceContainer, shadowColor: C.primary, shadowOpacity: 0.04, shadowRadius: 16, shadowOffset: { width: 0, height: 4 } },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
-  studentName: { fontSize: 20, fontWeight: '700', color: C.onSurface },
+  studentName: { flexShrink: 1, fontSize: 20, fontWeight: '700', color: C.onSurface },
   verifiedBadge: { width: 20, height: 20, borderRadius: 10, backgroundColor: C.primary, justifyContent: 'center', alignItems: 'center' },
   verifiedText: { color: 'white', fontSize: 12, fontWeight: 'bold' },
   

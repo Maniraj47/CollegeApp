@@ -39,6 +39,7 @@
     "expo": "^58.0.22",
     "expo-auth-session": "~58.0.16",
     "expo-crypto": "~58.0.7",
+    "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
     "expo-web-browser": "~58.0.7",
     "firebase": "^12.15.0",

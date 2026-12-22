@@ -42,9 +42,9 @@ const LoginScreen = ({ navigation }: any) => {
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState('');
 
-  const handleEmailLogin = async () => {
+  const handleEmailLogin = async (typedPassword: string) => {
     const trimmedEmail = email.trim();
-    if (!trimmedEmail || !password) {
+    if (!trimmedEmail || !typedPassword) {
       setError('Please enter your email and password.');
       return;
     }
@@ -55,7 +55,7 @@ const LoginScreen = ({ navigation }: any) => {
     try {
       setBusy('email');
       setError('');
-      await signInWithEmailAndPassword(auth, trimmedEmail, password);
+      await signInWithEmailAndPassword(auth, trimmedEmail, typedPassword);
       // useAuth picks up the new session and switches screens.
     } catch (err) {
       setError(getAuthErrorMessage(err, 'Sign in failed. Please try again.'));
@@ -150,7 +150,7 @@ const LoginScreen = ({ navigation }: any) => {
                   autoComplete="password"
                   textContentType="password"
                   returnKeyType="go"
-                  onSubmitEditing={handleEmailLogin}
+                  onSubmitEditing={(e) => handleEmailLogin(e.nativeEvent.text)} // Return can arrive before the last letter reaches state, so take the text from the event
                   value={password}
                   onChangeText={setPassword}
                   editable={!isBusy}
@@ -184,7 +184,7 @@ const LoginScreen = ({ navigation }: any) => {
 
             <Pressable
               style={[styles.primaryBtn, isBusy && styles.btnDisabled]}
-              onPress={handleEmailLogin}
+              onPress={() => handleEmailLogin(password)}
               disabled={isBusy}
               accessibilityRole="button"
             >
