@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, firestore } from '../config/firebaseConfig';
+import { isUniversityEmail } from '../utils/authHelpers';
 import { Sidebar, WebTab } from './components/Sidebar';
 import { Header } from './components/Header';
 import { DashboardPage } from './pages/DashboardPage';
@@ -49,6 +50,11 @@ export const AppWeb: React.FC = () => {
   // Real-time Firebase Authentication listener
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      // The server gives no data to other emails, so end that session. This runs again after sign-out.
+      if (user && !isUniversityEmail(user.email)) {
+        signOut(auth).catch((err) => console.warn('Sign-out failed:', err));
+        return;
+      }
       setCurrentUser(user);
       if (!user) {
         // The next person to sign in starts fresh

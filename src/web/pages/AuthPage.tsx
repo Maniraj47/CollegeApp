@@ -96,14 +96,14 @@ export const AuthPage: React.FC = () => {
       setError('Please fill in both email and password.');
       return;
     }
+    if (!isUniversityEmail(email)) {
+      setError(UNIVERSITY_EMAIL_HINT);
+      return;
+    }
 
     if (isSignUp) {
       if (!fullName.trim()) {
         setError('Please provide your full name.');
-        return;
-      }
-      if (!isUniversityEmail(email)) {
-        setError(UNIVERSITY_EMAIL_HINT);
         return;
       }
       if (password.length < MIN_PASSWORD_LENGTH) {

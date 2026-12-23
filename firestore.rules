@@ -6,34 +6,31 @@ service cloud.firestore {
     // HELPER FUNCTIONS & AUTHENTICATION VALIDATORS
     // =========================================================================
     
-    function isAuthenticated() {
-      return request.auth != null && request.auth.uid != null;
+    // Signed in with a college email. Every rule for student data goes through this,
+    // because anyone can make an account outside the app with any email.
+    function isStudent() {
+      return request.auth != null &&
+        request.auth.token.email.lower().matches('.*@(saveetha\\.com|.*\\.edu)$');
     }
     
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
-    }
-    
-    function isUniversityEmail() {
-      return isAuthenticated() && 
-        (request.auth.token.email.matches('.*@(saveetha\\.com|.*\\.edu)$'));
+      return isStudent() && request.auth.uid == userId;
     }
     
     function isParticipant(participantsList) {
-      return isAuthenticated() && (request.auth.uid in participantsList);
+      return isStudent() && (request.auth.uid in participantsList);
     }
 
     // =========================================================================
     // 1. USERS COLLECTION
-    // Users can read public profiles; can only write/update their own document.
-    // Enforces verified university email domain on creation.
+    // Students can read profiles; can only write/update their own document.
     // =========================================================================
     match /users/{userId} {
-      // Authenticated users can view peer student directory profiles
-      allow read: if isAuthenticated();
+      // Students can view peer student directory profiles
+      allow read: if isStudent();
       
-      // Only the authenticated student can create or update their own profile document
-      allow create: if isOwner(userId) && isUniversityEmail();
+      // Only the student can create or update their own profile document
+      allow create: if isOwner(userId);
       allow update: if isOwner(userId);
       allow delete: if false; // User accounts must be deactivated, not deleted directly
     }
@@ -53,10 +50,10 @@ service cloud.firestore {
     // =========================================================================
     match /messages/{messageId} {
       // Can only read message if user's UID is in the participants list
-      allow read: if isAuthenticated() && isParticipant(resource.data.participants);
+      allow read: if isStudent() && isParticipant(resource.data.participants);
       
       // Can only send message if user sets themselves as senderId and participant
-      allow create: if isAuthenticated() && 
+      allow create: if isStudent() && 
         request.resource.data.senderId == request.auth.uid &&
         isParticipant(request.resource.data.participants) &&
         request.resource.data.text is string &&
@@ -65,35 +62,35 @@ service cloud.firestore {
         
       // Message history is append-only for audit integrity; deletion restricted to sender
       allow update: if false;
-      allow delete: if isAuthenticated() && resource.data.senderId == request.auth.uid;
+      allow delete: if isStudent() && resource.data.senderId == request.auth.uid;
     }
     
     // =========================================================================
     // 4. POSTS COLLECTION (CAMPUS FEED)
-    // Authenticated students can read all posts; only author can edit/delete.
+    // Students can read all posts; only author can edit/delete.
     // =========================================================================
     match /posts/{postId} {
-      allow read: if isAuthenticated();
+      allow read: if isStudent();
       
-      allow create: if isAuthenticated() && 
+      allow create: if isStudent() && 
         request.resource.data.authorId == request.auth.uid &&
         request.resource.data.content is string &&
         request.resource.data.content.size() > 0 &&
         request.resource.data.content.size() <= 5000;
         
-      allow update: if isAuthenticated() && (
+      allow update: if isStudent() && (
         // Author can update text
         resource.data.authorId == request.auth.uid ||
         // Other students can only like/unlike or update counters
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'likedBy', 'commentsCount'])
       );
       
-      allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
+      allow delete: if isStudent() && resource.data.authorId == request.auth.uid;
 
       // Comments on a post: any student can read, and add one under their own name
       match /comments/{commentId} {
-        allow read: if isAuthenticated();
-        allow create: if isAuthenticated() &&
+        allow read: if isStudent();
+        allow create: if isStudent() &&
           exists(/databases/$(database)/documents/posts/$(postId)) &&
           request.resource.data.authorId == request.auth.uid &&
           request.resource.data.text is string &&
@@ -105,23 +102,23 @@ service cloud.firestore {
 
     // =========================================================================
     // 5. PRODUCTS COLLECTION (CAMPUS MARKETPLACE)
-    // Authenticated students can browse items; only verified seller can edit/delete.
+    // Students can browse items; only verified seller can edit/delete.
     // =========================================================================
     match /products/{productId} {
-      allow read: if isAuthenticated();
+      allow read: if isStudent();
       
-      allow create: if isAuthenticated() && 
+      allow create: if isStudent() && 
         request.resource.data.sellerId == request.auth.uid &&
         request.resource.data.title is string &&
         request.resource.data.title.size() > 0 &&
         request.resource.data.title.size() <= 150 &&
         request.resource.data.price is string;
         
-      allow update: if isAuthenticated() &&
+      allow update: if isStudent() &&
         resource.data.sellerId == request.auth.uid &&
         request.resource.data.sellerId == request.auth.uid;
       
-      allow delete: if isAuthenticated() && resource.data.sellerId == request.auth.uid;
+      allow delete: if isStudent() && resource.data.sellerId == request.auth.uid;
     }
     
     // =========================================================================
@@ -135,9 +132,9 @@ service cloud.firestore {
     }
 
     match /echoes/{echoId} {
-      allow read: if isAuthenticated();
+      allow read: if isStudent();
       // Must be saved together with its owner record. No name or uid is allowed in here.
-      allow create: if isUniversityEmail() &&
+      allow create: if isStudent() &&
         request.resource.data.keys().hasOnly(['text', 'createdAt']) &&
         request.resource.data.text is string &&
         request.resource.data.text.size() >= 3 &&
@@ -145,12 +142,12 @@ service cloud.firestore {
         request.resource.data.createdAt == request.time &&
         getAfter(/databases/$(database)/documents/echoOwners/$(echoId)).data.uid == request.auth.uid;
       allow update: if false;
-      allow delete: if isAuthenticated() && echoOwner(echoId) == request.auth.uid;
+      allow delete: if isStudent() && echoOwner(echoId) == request.auth.uid;
     }
 
     match /echoOwners/{echoId} {
-      allow read, delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
-      allow create: if isAuthenticated() &&
+      allow read, delete: if isStudent() && resource.data.uid == request.auth.uid;
+      allow create: if isStudent() &&
         request.resource.data.keys().hasOnly(['uid']) &&
         request.resource.data.uid == request.auth.uid &&
         existsAfter(/databases/$(database)/documents/echoes/$(echoId));
@@ -181,8 +178,8 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/echoRooms/$(roomId)/members/$(request.auth.uid)).data;
       }
 
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() &&
+      allow read: if isStudent();
+      allow create: if isStudent() &&
         request.resource.data.keys().hasOnly(['voices', 'helpers', 'createdAt']) &&
         request.resource.data.createdAt == request.time &&
         request.resource.data.voices.size() == 3 &&
@@ -191,7 +188,7 @@ service cloud.firestore {
         (request.resource.data.helpers.size() == 0 ||
           (request.resource.data.helpers.size() == 1 && echoOwner(request.resource.data.helpers[0]) is string));
       // Students can only add or remove their own line
-      allow update: if isAuthenticated() && (
+      allow update: if isStudent() && (
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['voices']) &&
           changed(resource.data.voices, request.resource.data.voices)) ||
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['helpers']) &&
@@ -211,8 +208,8 @@ service cloud.firestore {
 
       // Messages carry the line's id, never the student's uid
       match /messages/{messageId} {
-        allow read: if isAuthenticated() && member().echoId is string;
-        allow create: if isAuthenticated() &&
+        allow read: if isStudent() && member().echoId is string;
+        allow create: if isStudent() &&
           request.resource.data.keys().hasOnly(['echoId', 'text', 'createdAt']) &&
           request.resource.data.echoId == member().echoId &&
           request.resource.data.text is string &&
@@ -224,8 +221,8 @@ service cloud.firestore {
 
       // A student may choose to show their real profile name
       match /names/{echoId} {
-        allow read: if isAuthenticated() && member().echoId is string;
-        allow create: if isAuthenticated() &&
+        allow read: if isStudent() && member().echoId is string;
+        allow create: if isStudent() &&
           echoId == member().echoId &&
           request.resource.data.keys().hasOnly(['name']) &&
           request.resource.data.name == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayName;
@@ -238,20 +235,20 @@ service cloud.firestore {
     // Only the applying student or university admissions reps can access.
     // =========================================================================
     match /applications/{applicationId} {
-      allow read: if isAuthenticated() && (
+      allow read: if isStudent() && (
         resource.data.userId == request.auth.uid || 
         request.auth.token.role == 'admin' ||
         request.auth.token.role == 'university_rep'
       );
       
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow create: if isStudent() && request.resource.data.userId == request.auth.uid;
       
-      allow update: if isAuthenticated() && (
+      allow update: if isStudent() && (
         (resource.data.userId == request.auth.uid && resource.data.status == 'draft') ||
         request.auth.token.role == 'admin'
       );
       
-      allow delete: if isAuthenticated() && 
+      allow delete: if isStudent() && 
         resource.data.userId == request.auth.uid && 
         resource.data.status == 'draft';
     }

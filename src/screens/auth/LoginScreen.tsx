@@ -19,7 +19,7 @@ import {
   isGoogleSignInAvailable,
   signInWithGoogle,
 } from '../../services/googleSignin';
-import { getAuthErrorMessage, isValidEmail } from '../../utils/authHelpers';
+import { getAuthErrorMessage, isUniversityEmail, isValidEmail, UNIVERSITY_EMAIL_HINT } from '../../utils/authHelpers';
 
 const C = {
   background: '#f7f9fb',
@@ -50,6 +50,10 @@ const LoginScreen = ({ navigation }: any) => {
     }
     if (!isValidEmail(trimmedEmail)) {
       setError('Please enter a valid email address.');
+      return;
+    }
+    if (!isUniversityEmail(trimmedEmail)) {
+      setError(UNIVERSITY_EMAIL_HINT);
       return;
     }
     try {

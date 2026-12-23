@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut as fbSignOut } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, firestore } from '../config/firebaseConfig';
 import { signOutGoogle } from '../services/googleSignin';
+import { isUniversityEmail } from '../utils/authHelpers';
 import { User as AppUser } from '../types/firebaseModels';
 
 interface AuthContextUser {
@@ -42,6 +43,11 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const unsubscribeAuth = onAuthStateChanged(
       auth,
       (currentUser) => {
+        // The server gives no data to other emails, so end that session. This runs again after sign-out.
+        if (currentUser && !isUniversityEmail(currentUser.email)) {
+          fbSignOut(auth).catch((err) => console.warn('[useAuth] sign-out failed:', err));
+          return;
+        }
         if (currentUser) {
           // A new account signed in: hold the splash until its profile loads.
           if (signedInUid.current !== currentUser.uid) {

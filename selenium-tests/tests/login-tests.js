@@ -322,7 +322,7 @@ runner.register(FORM, 'TC_FORM_003', 'Password under 6 characters is refused', a
   assert.equal(await page.validity('passwordInput', 'tooShort'), true);
 });
 runner.register(FORM, 'TC_FORM_004', 'Full name of only spaces is refused', async (page) => {
-  await page.signUpWith({ name: '   ', email: 'student@gmail.com', password: 'secret123' });
+  await page.signUpWith({ name: '   ', email: 'student@college.edu', password: 'secret123' });
   assert.match(await page.errorText(), /Please provide your full name/);
 });
 runner.register(FORM, 'TC_FORM_005', 'Forgot password asks for the email first', async (page) => {
@@ -341,6 +341,14 @@ const EMAIL = 'University email only';
     await page.signUpWith({ name: 'Test Student', email, password: 'secret123' });
     await page.expectUniversityEmailHint();
   });
+});
+
+runner.register(EMAIL, 'TC_EMAIL_004', 'Sign in with student@gmail.com is refused', async (page) => {
+  await page.open();
+  await page.type('emailInput', 'student@gmail.com');
+  await page.type('passwordInput', 'secret123');
+  await page.click('submit');
+  await page.expectUniversityEmailHint();
 });
 
 const LAYOUT = 'Screen sizes';
