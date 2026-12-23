@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { MATCH_SCORE } from '../../nlp/echo';
-import { MATCH_RING, needsUrgentCare, placeOnMap, VOICES_TO_OPEN } from '../../nlp/rooms';
+import { EXAMPLE_LINES, MATCH_RING, needsUrgentCare, placeOnMap, VOICES_TO_OPEN } from '../../nlp/rooms';
 import { useEcho } from '../../hooks/useEcho';
 import { deleteEcho, MAX_ECHO_LENGTH, sendEcho } from '../../services/echo';
 import { EchoRoom } from '../components/EchoRoom';
@@ -82,6 +82,15 @@ const EchoPage: React.FC<Props> = ({ user, userData }) => {
         </form>
         {error && <p className="echo-error" role="alert">{error}</p>}
         <p className="echo-note">Students can read your line. They cannot see that you wrote it.</p>
+
+        {!draft && !echo.loading && !echo.failed && !echo.dots.length && (
+          <div className="echo-examples">
+            <p>Not sure what to say? Try one. Nothing is sent until you press Send.</p>
+            {EXAMPLE_LINES.map((line) => (
+              <button type="button" key={line} onClick={() => { setDraft(line); setError(''); }}>{line}</button>
+            ))}
+          </div>
+        )}
 
         {echo.meaning && (
           <div className="echo-chips">

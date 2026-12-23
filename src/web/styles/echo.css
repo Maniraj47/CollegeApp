@@ -14,6 +14,9 @@
 .echo-care { margin-top: 10px; padding: 16px; border-radius: 12px; background: #fff; color: #191c1e; }
 .echo-care p { margin: 4px 0 10px; color: #434656; }
 .echo-care a { font-weight: 700; color: #0052ff; }
+.echo-examples { display: grid; gap: 8px; margin-top: 20px; color: #b6c0e4; font-size: 14px; }
+.echo-examples button { padding: 11px 14px; border: 1px solid #33406f; border-radius: 12px; background: #121b40; color: #fff; font: inherit; text-align: left; cursor: pointer; }
+.echo-examples button:hover { background: #1b2653; }
 .echo-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .echo-chip { padding: 5px 10px; border-radius: 10px; background: #1b2653; color: #d5dcf5; font-size: 13px; }
 .echo-chip.strong { background: #ffb454; color: #0b1230; font-weight: 700; }
@@ -42,7 +45,7 @@
 .echo-dot.selected { box-shadow: 0 0 0 3px #fff; }
 .echo-reason { margin-top: 8px !important; font-size: 14px; color: #ffcf8f; }
 @media (prefers-reduced-motion: reduce) { .echo-dot, .echo-ring { transition: none; } }
-@media (max-width: 1080px) { .echo { grid-template-columns: minmax(0, 1fr); } .echo-main { order: -1; } }
+@media (max-width: 1080px) { .echo { grid-template-columns: minmax(0, 1fr); } }
 
 /* Echo: a room */
 .echo-room { display: flex; flex-direction: column; height: 100%; min-height: 520px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-card); overflow: hidden; }

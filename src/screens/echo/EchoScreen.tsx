@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import EchoMap from '../../components/EchoMap';
 import { useAuth } from '../../hooks/useAuth';
 import { useEcho } from '../../hooks/useEcho';
-import { needsUrgentCare, VOICES_TO_OPEN } from '../../nlp/rooms';
+import { EXAMPLE_LINES, needsUrgentCare, VOICES_TO_OPEN } from '../../nlp/rooms';
 import { deleteEcho, MAX_ECHO_LENGTH, sendEcho } from '../../services/echo';
 
 const INTENT_LABEL = { need: 'Need', offer: 'Offer', problem: 'Problem' };
@@ -96,6 +96,17 @@ const EchoScreen = () => {
           <Text style={styles.privacy}>Students can read your line. They cannot see that you wrote it.</Text>
         )}
 
+        {!draft && !echo.loading && !echo.failed && !echo.dots.length && (
+          <View style={styles.examples}>
+            <Text style={styles.examplesText}>Not sure what to say? Try one. Nothing is sent until you press Send.</Text>
+            {EXAMPLE_LINES.map((line) => (
+              <Pressable key={line} style={styles.example} onPress={() => setDraft(line)} accessibilityRole="button">
+                <Text style={styles.lineText}>{line}</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
         {echo.meaning && (
           <View style={styles.chips}>
             <Text style={[styles.chip, styles.chipStrong]}>{INTENT_LABEL[echo.meaning.intent]}</Text>
@@ -177,6 +188,9 @@ const styles = StyleSheet.create({
   sendText: { color: '#ffffff', fontWeight: '700', fontSize: 15 },
   off: { opacity: 0.45 },
   privacy: { fontSize: 12, color: '#8d9ac9', marginTop: 8 },
+  examples: { gap: 8, marginTop: 16 },
+  examplesText: { color: '#b6c0e4', fontSize: 14, lineHeight: 20 },
+  example: { minHeight: 44, justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: '#33406f', backgroundColor: '#121b40', paddingHorizontal: 14, paddingVertical: 10 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   chip: { color: '#d5dcf5', fontSize: 13, backgroundColor: '#1b2653', borderRadius: 10, overflow: 'hidden', paddingHorizontal: 10, paddingVertical: 5 },
   chipStrong: { color: '#0b1230', backgroundColor: '#ffb454', fontWeight: '700' },
