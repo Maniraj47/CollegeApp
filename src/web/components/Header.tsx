@@ -4,6 +4,8 @@ interface HeaderProps {
   onNewListing?: () => void;
   title: string;
   subtitle: string;
+  /** Leave out on pages that have nothing to search. */
+  searchPlaceholder?: string;
   searchQuery: string;
   onSearchChange: (q: string) => void;
 }
@@ -12,23 +14,14 @@ export const Header: React.FC<HeaderProps> = ({
   onNewListing,
   title,
   subtitle,
+  searchPlaceholder,
   searchQuery,
   onSearchChange,
 }) => {
   return (
-    <header style={{
-      height: 'var(--header-height)',
-      backgroundColor: 'var(--bg-card)',
-      borderBottom: '1px solid var(--border-color)',
-      padding: '0 36px',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: '24px',
-      flexShrink: 0,
-    }}>
+    <header className="page-header">
       {/* Page Title */}
-      <div>
+      <div className="page-title">
         <h2 style={{
           fontSize: '20px',
           fontWeight: 800,
@@ -48,7 +41,7 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Center Search Input */}
-      <div style={{
+      {searchPlaceholder ? <div style={{
         flex: '0 1 420px',
         position: 'relative',
         display: 'flex',
@@ -65,7 +58,8 @@ export const Header: React.FC<HeaderProps> = ({
         </span>
         <input
           type="text"
-          placeholder="Search campus announcements, items, peers..."
+          placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
           style={{
@@ -90,64 +84,13 @@ export const Header: React.FC<HeaderProps> = ({
             e.currentTarget.style.boxShadow = 'none';
           }}
         />
-      </div>
+      </div> : null}
 
-      {/* Right Action buttons */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-        {onNewListing && (
-          <button
-            onClick={onNewListing}
-            className="btn btn-primary"
-            style={{ fontSize: '13px', padding: '9px 16px' }}
-          >
-            <span>➕</span> New Listing
-          </button>
-        )}
-
-        {/* Notifications */}
-        <button
-          onClick={() => alert('Notifications:\n- Sarah T. commented on your post.\n- Marcus sent a connection request.')}
-          style={{
-            width: '40px',
-            height: '40px',
-            borderRadius: '50%',
-            border: '1px solid var(--border-color)',
-            backgroundColor: '#ffffff',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            cursor: 'pointer',
-            fontSize: '16px',
-            position: 'relative',
-            transition: 'background-color 0.15s ease',
-          }}
-          title="Notifications"
-        >
-          🔔
-          <span style={{
-            position: 'absolute',
-            top: '8px',
-            right: '8px',
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            backgroundColor: 'var(--danger)',
-            border: '2px solid #ffffff',
-          }} />
+      {onNewListing ? (
+        <button type="button" onClick={onNewListing} className="btn btn-primary" style={{ fontSize: '13px', padding: '9px 16px' }}>
+          ＋ New Listing
         </button>
-
-        {/* Academic term badge */}
-        <div style={{
-          backgroundColor: 'var(--primary-light)',
-          color: 'var(--primary)',
-          fontSize: '12px',
-          fontWeight: 700,
-          padding: '6px 12px',
-          borderRadius: 'var(--radius-sm)',
-        }}>
-          Fall 2026 Semester
-        </div>
-      </div>
+      ) : null}
     </header>
   );
 };

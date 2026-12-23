@@ -16,8 +16,14 @@ jest.mock('react-native/Libraries/Settings/NativeSettingsManager', () => ({
   }),
 }));
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
 jest.mock('firebase/auth', () => ({
   getAuth: jest.fn(() => ({})),
+  initializeAuth: jest.fn(() => ({})),
+  getReactNativePersistence: jest.fn(() => ({})),
   onAuthStateChanged: jest.fn((auth, callback) => {
     callback(null);
     return jest.fn();
@@ -29,6 +35,8 @@ jest.mock('firebase/auth', () => ({
   signOut: jest.fn(() => Promise.resolve()),
   createUserWithEmailAndPassword: jest.fn(),
   signInWithEmailAndPassword: jest.fn(),
+  sendPasswordResetEmail: jest.fn(() => Promise.resolve()),
+  updateProfile: jest.fn(() => Promise.resolve()),
 }));
 
 jest.mock('firebase/firestore', () => ({

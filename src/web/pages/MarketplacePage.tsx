@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
+import { compressPhotoFile } from '../utils/compressPhotoFile';
 
 interface MarketplacePageProps {
   searchQuery: string;
@@ -60,14 +61,14 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
     }
   }, []);
 
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setNewImage(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    try {
+      setNewImage(await compressPhotoFile(file));
+    } catch (err) {
+      console.warn('Could not read photo:', err);
+      alert('Could not read this photo. Please pick a JPG or PNG image.');
     }
   };
 
@@ -75,6 +76,14 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
     e.preventDefault();
     if (!newTitle.trim() || !newPrice.trim()) {
       alert('Please fill out the title and price.');
+      return;
+    }
+    if (!(Number(newPrice.replace('₹', '')) > 0)) {
+      alert('Enter the price as a number, for example 500.');
+      return;
+    }
+    if (!newImage) {
+      alert('Please add a photo of the item.');
       return;
     }
 
@@ -88,7 +97,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
         price: newPrice.startsWith('₹') ? newPrice : `₹${newPrice.trim()}`,
         category: newCategory,
         description: newDescription.trim(),
-        image: newImage || 'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?w=600',
+        image: newImage,
         sellerId: user.uid,
         sellerName,
         sellerAvatar,
@@ -100,10 +109,9 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
       setNewDescription('');
       setNewImage('');
       onCloseCreateModal();
-      alert('🎉 Your listing is live on the Campus Marketplace!');
     } catch (err: any) {
       console.error('Failed to create listing:', err);
-      alert('Error creating listing: ' + err.message);
+      alert('Listing not saved. Please check your connection and try again.');
     } finally {
       setSubmitting(false);
     }
@@ -111,7 +119,10 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
 
   const filteredProducts = products.filter((item) => {
     const matchesCategory =
-      selectedCategory === 'All Items' || item.category === selectedCategory;
+      selectedCategory === 'All Items' || item.category === selectedCategory ||
+      // Older items used shorter names
+      (selectedCategory === 'Dorm Essentials' && item.category === 'Dorm Stuff') ||
+      (selectedCategory === 'Tutoring Services' && item.category === 'Tutoring');
     const titleMatch = (item.title || '')
       .toLowerCase()
       .includes(searchQuery.toLowerCase());
@@ -165,7 +176,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
 
         {/* Count Indicator */}
         <div style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>
-          {filteredProducts.length} verified listings found
+          {filteredProducts.length} {filteredProducts.length === 1 ? 'item' : 'items'}
         </div>
       </div>
 
@@ -185,10 +196,10 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
         }}>
           <div style={{ fontSize: '40px', marginBottom: '12px' }}>🛍️</div>
           <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-main)', marginBottom: '8px' }}>
-            No items listed in this category yet
+            {searchQuery ? 'No items match your search' : 'No items here yet'}
           </h3>
           <p style={{ fontSize: '14px', color: 'var(--text-muted)', maxWidth: '420px', margin: '0 auto 20px auto' }}>
-            Have a textbook, dorm furniture, electronics, or tutoring service to offer? Click the button above to create a listing!
+            Have something to sell? Click New Listing above.
           </p>
         </div>
       ) : (
@@ -298,13 +309,13 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
                   borderTop: '1px solid var(--border-light)',
                   paddingTop: '12px',
                 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
                     <img
                       src={product.sellerAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${product.sellerName || 'User'}`}
                       alt="Seller"
                       style={{ width: '26px', height: '26px', borderRadius: '50%', objectFit: 'cover' }}
                     />
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-main)' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {product.sellerName || 'Student'}
                     </span>
                   </div>
@@ -352,6 +363,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
               />
               <button
                 onClick={() => setSelectedProduct(null)}
+                aria-label="Close"
                 style={{
                   position: 'absolute',
                   top: '16px',
@@ -546,7 +558,7 @@ export const MarketplacePage: React.FC<MarketplacePageProps> = ({
 
               <div>
                 <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                  Photo (Select File)
+                  Photo *
                 </label>
                 <input
                   type="file"

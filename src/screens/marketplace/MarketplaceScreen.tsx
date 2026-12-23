@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
+import { useAuth } from '../../hooks/useAuth';
+import { avatarUrl } from '../../utils/avatar';
+import { TAB_BAR_SPACE } from '../../utils/layout';
 
 const C = {
   background: '#f7f9fb',
@@ -23,6 +26,8 @@ const CATEGORIES = ['All Items', 'Textbooks', 'Dorm Essentials', 'Tutoring Servi
 
 const MarketplaceScreen = () => {
   const navigation = useNavigation<any>();
+  const { user, userData } = useAuth();
+  const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All Items');
   const [items, setItems] = useState<any[]>([]);
@@ -60,17 +65,17 @@ const MarketplaceScreen = () => {
   });
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.iconBtn} />
         <Text style={styles.headerTitle}>College Hub</Text>
         <Pressable style={styles.profileBtn} onPress={() => navigation.navigate('Profile')}>
-          <Image source={{ uri: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE' }} style={styles.profileAvatar} />
+          <Image source={{ uri: myAvatar }} style={styles.profileAvatar} />
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView style={styles.page} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         
         {/* Search Section */}
         <View style={styles.searchSection}>
@@ -121,24 +126,25 @@ const MarketplaceScreen = () => {
                 <View style={styles.cardFooter}>
                   <Text style={styles.itemCategory}>{item.category}</Text>
                   <View style={styles.sellerRow}>
-                    <Image source={{ uri: item.sellerAvatar || 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE' }} style={styles.sellerAvatar} />
+                    <Image source={{ uri: avatarUrl(item.sellerAvatar, item.sellerName) }} style={styles.sellerAvatar} />
                     <Text style={styles.sellerName} numberOfLines={1}>{item.sellerName || item.seller || 'Student'}</Text>
                   </View>
                 </View>
               </View>
             </Pressable>
           )) : (
-            <Text style={{ textAlign: 'center', width: '100%', marginTop: 32, color: C.outline }}>No items found matching your criteria.</Text>
+            <Text style={{ textAlign: 'center', width: '100%', marginTop: 32, color: C.outline }}>{loading ? 'Loading items...' : 'No items found matching your criteria.'}</Text>
           )}
         </View>
 
-        <View style={{ height: 40 }} />
       </ScrollView>
 
       {/* Floating Action Button */}
       <Pressable 
         style={styles.fab} 
         onPress={() => navigation.navigate('CreatePost')}
+        accessibilityRole="button"
+        accessibilityLabel="New listing"
       >
         <Text style={styles.fabIcon}>+</Text>
       </Pressable>
@@ -147,7 +153,8 @@ const MarketplaceScreen = () => {
 };
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: C.background },
+  safeArea: { flex: 1, backgroundColor: C.surfaceLowest }, // same as the header
+  page: { backgroundColor: C.background },
   header: { 
     flexDirection: 'row', 
     justifyContent: 'space-between', 
@@ -164,15 +171,15 @@ const styles = StyleSheet.create({
   iconBtn: { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
   iconTxt: { fontSize: 18 },
   
-  scrollContent: { paddingBottom: 24 },
+  scrollContent: { paddingBottom: TAB_BAR_SPACE + 60 }, // clears the + button too
   
-  searchSection: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 8 },
+  searchSection: { paddingHorizontal: 16, paddingTop: 24, paddingBottom: 8 },
   screenTitle: { fontSize: 32, fontWeight: '800', color: C.onSurface, marginBottom: 16 },
   searchBar: { flexDirection: 'row', alignItems: 'center', backgroundColor: C.surfaceContainer, borderRadius: 28, height: 56, paddingHorizontal: 16 },
   searchIcon: { fontSize: 18, color: C.outline, marginRight: 8 },
   searchInput: { flex: 1, fontSize: 16, color: C.onSurface },
   
-  categoriesContainer: { paddingHorizontal: 20, paddingVertical: 8, gap: 8 },
+  categoriesContainer: { paddingHorizontal: 16, paddingVertical: 8, gap: 8 },
   categoryChip: { backgroundColor: C.surfaceHighest, paddingHorizontal: 16, paddingVertical: 10, borderRadius: 20 },
   activeChip: { backgroundColor: C.primaryContainer },
   categoryText: { fontSize: 14, fontWeight: '600', color: C.onSurface },
@@ -207,7 +214,7 @@ const styles = StyleSheet.create({
   sellerAvatar: { width: 20, height: 20, borderRadius: 10 },
   sellerName: { fontSize: 11, color: C.onSurfaceVariant, flex: 1 },
 
-  fab: { position: 'absolute', bottom: 100, right: 20, width: 60, height: 60, borderRadius: 30, backgroundColor: C.primaryContainer, justifyContent: 'center', alignItems: 'center', shadowColor: C.primaryContainer, shadowOpacity: 0.4, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 5 },
+  fab: { position: 'absolute', bottom: 116, right: 20, width: 60, height: 60, borderRadius: 30, backgroundColor: C.primaryContainer, justifyContent: 'center', alignItems: 'center', shadowColor: C.primaryContainer, shadowOpacity: 0.4, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 5 },
   fabIcon: { fontSize: 32, color: 'white', fontWeight: '400', marginTop: -4 },
 });
 

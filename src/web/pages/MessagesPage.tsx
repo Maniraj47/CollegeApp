@@ -8,14 +8,27 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
-import { REAL_FIREBASE_USERS, RealUser } from '../../constants/realUsers';
+import { timeLabel } from '../../utils/timeLabel';
+
+type CampusUser = {
+  uid: string;
+  id: string;
+  displayName: string;
+  name: string;
+  email: string;
+  photoURL: string;
+  photoUrl: string;
+  department: string;
+  year: string;
+  regNo: string;
+  role: string;
+};
 
 interface MessagesPageProps {
   searchQuery: string;
   user: any;
   userData: any;
   activeChatTarget?: { userId: string; userName: string; userAvatar?: string } | null;
-  onSwitchUser?: (user: any) => void;
 }
 
 export const MessagesPage: React.FC<MessagesPageProps> = ({
@@ -23,15 +36,13 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
   user,
   userData,
   activeChatTarget,
-  onSwitchUser,
 }) => {
   const [messages, setMessages] = useState<any[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(true);
-  const [campusUsers, setCampusUsers] = useState<RealUser[]>(REAL_FIREBASE_USERS);
+  const [campusUsers, setCampusUsers] = useState<CampusUser[]>([]);
   const [localSearch, setLocalSearch] = useState('');
   const [inputVal, setInputVal] = useState('');
-  const [isSending, setIsSending] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesBoxRef = useRef<HTMLDivElement>(null);
 
   // Determine current user ID
   const myUid = user?.uid || user?.id || '';
@@ -52,13 +63,10 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     activeChatTarget?.userAvatar || (otherUsers.length > 0 ? (otherUsers[0].photoURL || otherUsers[0].photoUrl || '') : '')
   );
 
-  // Auto scroll to bottom of messages stream
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
+  // Keep the newest message in view. Scrolls only the chat box, never the whole page.
   useEffect(() => {
-    scrollToBottom();
+    const box = messagesBoxRef.current;
+    if (box) box.scrollTop = box.scrollHeight;
   }, [messages, activePartnerId]);
 
   // Sync registered users from Firestore users collection
@@ -67,36 +75,24 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
       const unsubscribe = onSnapshot(
         collection(firestore, 'users'),
         (snapshot) => {
-          if (!snapshot.empty) {
-            const fetched = snapshot.docs.map((d) => ({
-              uid: d.id,
-              id: d.id,
-              displayName: d.data().displayName || d.data().name || 'Student',
-              name: d.data().displayName || d.data().name || 'Student',
-              email: d.data().email || '',
-              photoURL: d.data().photoUrl || d.data().photoURL || '',
-              photoUrl: d.data().photoUrl || d.data().photoURL || '',
-              department: d.data().department || 'General Studies',
-              year: d.data().year || 'Student',
-              regNo: d.data().regNo || '',
-              role: d.data().role || 'student',
-            })) as RealUser[];
+          const fetched = snapshot.docs.map((d) => ({
+            uid: d.id,
+            id: d.id,
+            displayName: d.data().displayName || d.data().name || 'Student',
+            name: d.data().displayName || d.data().name || 'Student',
+            email: d.data().email || '',
+            photoURL: d.data().photoUrl || d.data().photoURL || '',
+            photoUrl: d.data().photoUrl || d.data().photoURL || '',
+            department: d.data().department || 'General Studies',
+            year: d.data().year || 'Student',
+            regNo: d.data().regNo || '',
+            role: d.data().role || 'student',
+          })) as CampusUser[];
 
-            // Merge with REAL_FIREBASE_USERS to guarantee no real accounts are dropped
-            const merged = [...REAL_FIREBASE_USERS];
-            fetched.forEach((f) => {
-              const idx = merged.findIndex((m) => m.uid === f.uid);
-              if (idx >= 0) {
-                merged[idx] = { ...merged[idx], ...f };
-              } else {
-                merged.push(f);
-              }
-            });
-            setCampusUsers(merged);
-          }
+          setCampusUsers(fetched);
         },
         (err) => {
-          console.warn('[Messages] Users snapshot fallback:', err);
+          console.warn('[Messages] Users snapshot error:', err);
         }
       );
       return () => unsubscribe();
@@ -114,59 +110,42 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     }
   }, [activeChatTarget]);
 
-  // Ensure an active partner is chosen if none selected yet
-  useEffect(() => {
-    if (!activePartnerId && otherUsers.length > 0) {
-      const first = otherUsers[0];
-      setActivePartnerId(first.uid || first.id || null);
-      setActivePartnerName(first.displayName || first.name || 'Student');
-      setActivePartnerAvatar(first.photoURL || first.photoUrl || '');
-    }
-  }, [otherUsers, activePartnerId]);
-
   // Real-time Firestore sync of messages involving current user
   useEffect(() => {
-    if (!myUid) {
-      setLoadingMessages(false);
-      return;
-    }
+    if (!myUid) return;
 
-    try {
-      // NOTE: We omit orderBy('createdAt', 'asc') in Firestore query to avoid requiring composite indexes!
-      const q = query(
-        collection(firestore, 'messages'),
-        where('participants', 'array-contains', myUid)
-      );
+    // NOTE: We omit orderBy('createdAt', 'asc') in Firestore query to avoid requiring composite indexes!
+    const q = query(
+      collection(firestore, 'messages'),
+      where('participants', 'array-contains', myUid)
+    );
 
-      const unsubscribe = onSnapshot(
-        q,
-        (snapshot) => {
-          const fetched: any[] = snapshot.docs.map((docSnap) => ({
-            id: docSnap.id,
-            ...(docSnap.data() as any),
-          }));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const fetched: any[] = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data({ serverTimestamps: 'estimate' }) as any),
+          sending: docSnap.metadata.hasPendingWrites,
+        }));
 
-          // Sort ascending in memory by createdAt
-          fetched.sort((a, b) => {
-            const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : (a._localTimestamp || 0));
-            const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : (b._localTimestamp || 0));
-            return timeA - timeB;
-          });
+        // Sort ascending in memory by createdAt
+        fetched.sort((a, b) => {
+          const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : (a._localTimestamp || 0));
+          const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : (b._localTimestamp || 0));
+          return timeA - timeB;
+        });
 
-          setMessages(fetched);
-          setLoadingMessages(false);
-        },
-        (err) => {
-          console.warn('[Messages] Firestore messages query notice:', err);
-          setLoadingMessages(false);
-        }
-      );
+        setMessages(fetched);
+        setLoadingMessages(false);
+      },
+      (err) => {
+        console.warn('[Messages] Firestore messages query notice:', err);
+        setLoadingMessages(false);
+      }
+    );
 
-      return () => unsubscribe();
-    } catch (e) {
-      console.warn('[Messages] Error initializing messages query:', e);
-      setLoadingMessages(false);
-    }
+    return () => unsubscribe();
   }, [myUid]);
 
   // Map messages to conversation channels
@@ -174,24 +153,35 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
 
   messages.forEach((msg) => {
     const otherId = msg.senderId === myUid ? msg.recipientId : msg.senderId;
-    const otherName = msg.senderId === myUid ? msg.recipientName : msg.senderName;
+    // The live profile name wins: the one saved in the message may be old
+    const otherName = campusUsers.find((u) => u.uid === otherId)?.displayName
+      || (msg.senderId === myUid ? msg.recipientName : msg.senderName);
     const otherAvatar = msg.senderId === myUid ? msg.recipientAvatar : msg.senderAvatar;
 
     if (otherId) {
-      const dateStr = msg.createdAt?.toDate
-        ? new Date(msg.createdAt.toDate()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        : 'Recent';
+      // Set again so the newest chat ends up last
+      conversationsMap.delete(otherId);
       conversationsMap.set(otherId, {
         id: otherId,
         name: otherName || 'Student',
         avatar: otherAvatar || `https://api.dicebear.com/7.x/initials/svg?seed=${otherName || 'User'}`,
         lastMessage: msg.text || '',
-        time: dateStr,
+        time: timeLabel(msg.createdAt),
       });
     }
   });
 
-  const activeConversations = Array.from(conversationsMap.values());
+  const activeConversations = Array.from(conversationsMap.values()).reverse();
+
+  // Open the newest chat (or the first student) when nothing is picked yet
+  // Saved in state on purpose: a new message must not switch the chat while you type
+  useEffect(() => {
+    if (activePartnerId || loadingMessages) return;
+    const newest = activeConversations[0];
+    const first = otherUsers[0];
+    if (newest) selectPartner(newest.id, newest.name, newest.avatar);
+    else if (first) selectPartner(first.uid, first.displayName, first.photoURL);
+  }, [otherUsers, activeConversations, activePartnerId, loadingMessages]);
 
   // Search filter
   const effectiveSearch = (searchQuery || localSearch).trim().toLowerCase();
@@ -235,25 +225,6 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
     const threadId = [myUid, activePartnerId].sort().join('_');
 
     setInputVal('');
-    setIsSending(true);
-
-    const optimisticMsg = {
-      id: 'local_' + Date.now(),
-      threadId,
-      participants: [myUid, activePartnerId],
-      senderId: myUid,
-      senderName: myName,
-      senderAvatar: myAvatar,
-      recipientId: activePartnerId,
-      recipientName: activePartnerName,
-      recipientAvatar: activePartnerAvatar,
-      text: textToSend,
-      _localTimestamp: Date.now(),
-      createdAt: { toDate: () => new Date() },
-    };
-
-    // Optimistically show message immediately
-    setMessages((prev) => [...prev, optimisticMsg]);
 
     try {
       await addDoc(collection(firestore, 'messages'), {
@@ -270,9 +241,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
       });
     } catch (err: any) {
       console.error('[Messages] Firestore addDoc notice:', err);
-      alert('Could not deliver message to Firebase: ' + (err.message || err));
-    } finally {
-      setIsSending(false);
+      setInputVal(textToSend);
+      alert('Message not sent. Please check your connection and try again.');
     }
   };
 
@@ -282,72 +252,8 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
   return (
     <div className="fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       
-      {/* Account Switching Banner for Seamless Testing */}
-      {otherUsers.length > 0 && (
-        <div style={{
-          backgroundColor: '#eff6ff',
-          border: '1px solid #bfdbfe',
-          borderRadius: 'var(--radius-md)',
-          padding: '10px 18px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: '#1e3a8a' }}>
-            <span>👤</span>
-            <span>
-              Logged in as <b>{userData?.displayName || user?.displayName || 'User'}</b> ({userData?.department || 'Student'})
-            </span>
-          </div>
-
-          {onSwitchUser && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '12px', color: '#3b82f6', fontWeight: 600 }}>Test instant reply:</span>
-              {otherUsers.map((ou) => (
-                <button
-                  key={ou.uid}
-                  type="button"
-                  onClick={() => onSwitchUser(ou)}
-                  style={{
-                    backgroundColor: '#ffffff',
-                    border: '1px solid #3b82f6',
-                    color: '#2563eb',
-                    padding: '5px 12px',
-                    borderRadius: 'var(--radius-full)',
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    boxShadow: 'var(--shadow-sm)',
-                    transition: 'all 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.backgroundColor = '#2563eb';
-                    e.currentTarget.style.color = '#ffffff';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.backgroundColor = '#ffffff';
-                    e.currentTarget.style.color = '#2563eb';
-                  }}
-                >
-                  Switch to {ou.displayName} ⇄
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Main 2-Column Messaging Workspace */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '360px 1fr',
-        gap: '20px',
-        height: 'calc(100vh - var(--header-height) - 100px)',
-        minHeight: '600px',
-        overflow: 'hidden',
-      }}>
+      <div className="chat-layout">
         
         {/* Left Column: Direct Chats & Campus Directory */}
         <div style={{
@@ -367,7 +273,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                 Messages
               </h3>
               <span className="badge badge-primary">
-                {otherUsers.length} Students Online
+                {otherUsers.length} {otherUsers.length === 1 ? 'Student' : 'Students'}
               </span>
             </div>
 
@@ -512,16 +418,6 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                           alt={name}
                           style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover' }}
                         />
-                        <span style={{
-                          position: 'absolute',
-                          bottom: 0,
-                          right: 0,
-                          width: '10px',
-                          height: '10px',
-                          borderRadius: '50%',
-                          backgroundColor: '#22c55e',
-                          border: '2px solid #ffffff',
-                        }} />
                       </div>
 
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -592,16 +488,6 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                       alt={activePartnerName}
                       style={{ width: '46px', height: '46px', borderRadius: '50%', objectFit: 'cover' }}
                     />
-                    <span style={{
-                      position: 'absolute',
-                      bottom: '1px',
-                      right: '1px',
-                      width: '12px',
-                      height: '12px',
-                      borderRadius: '50%',
-                      backgroundColor: '#22c55e',
-                      border: '2px solid #ffffff',
-                    }} />
                   </div>
 
                   <div>
@@ -609,9 +495,6 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                       <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
                         {activePartnerName}
                       </h3>
-                      <span className="badge badge-success" style={{ fontSize: '10px', padding: '2px 8px' }}>
-                        Active Campus Student
-                      </span>
                     </div>
                     <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
                       {partnerUser?.department || 'Student'} • {partnerUser?.email || ''}
@@ -619,16 +502,10 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <span style={{ fontSize: '12px', color: 'var(--success)', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#22c55e', display: 'inline-block' }} />
-                    Live Firestore Sync
-                  </span>
-                </div>
               </div>
 
               {/* Messages Stream */}
-              <div style={{
+              <div ref={messagesBoxRef} style={{
                 flex: 1,
                 padding: '24px',
                 overflowY: 'auto',
@@ -637,7 +514,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                 gap: '14px',
                 backgroundColor: '#f8fafc',
               }}>
-                {loadingMessages ? (
+                {myUid && loadingMessages ? (
                   <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)' }}>
                     Loading messages...
                   </div>
@@ -703,9 +580,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                 ) : (
                   currentChatMessages.map((msg) => {
                     const isMe = msg.senderId === myUid;
-                    const timeStr = msg.createdAt?.toDate
-                      ? new Date(msg.createdAt.toDate()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                      : 'Just now';
+                    const timeStr = timeLabel(msg.createdAt);
 
                     return (
                       <div
@@ -752,13 +627,12 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                           marginTop: '4px',
                           padding: isMe ? '0 8px 0 0' : '0 0 0 36px',
                         }}>
-                          {timeStr} {isMe ? '✓✓' : ''}
+                          {timeStr} {isMe ? (msg.sending ? '…' : '✓') : ''}
                         </span>
                       </div>
                     );
                   })
                 )}
-                <div ref={messagesEndRef} />
               </div>
 
               {/* Message Input Form */}
@@ -775,12 +649,13 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
               >
                 <input
                   type="text"
-                  placeholder={`Type a message to ${activePartnerName}... (Press Enter to send)`}
+                  placeholder={`Type a message to ${activePartnerName}...`}
                   value={inputVal}
                   onChange={(e) => setInputVal(e.target.value)}
-                  disabled={isSending}
+                  maxLength={2000}
                   style={{
                     flex: 1,
+                    minWidth: 0,
                     height: '46px',
                     padding: '0 20px',
                     borderRadius: 'var(--radius-full)',
@@ -795,12 +670,12 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                 />
                 <button
                   type="submit"
-                  disabled={!inputVal.trim() || isSending}
+                  disabled={!inputVal.trim()}
                   className="btn btn-primary"
                   style={{
                     borderRadius: 'var(--radius-full)',
                     padding: '12px 24px',
-                    opacity: inputVal.trim() && !isSending ? 1 : 0.6,
+                    opacity: inputVal.trim() ? 1 : 0.6,
                     display: 'flex',
                     alignItems: 'center',
                     gap: '6px',
@@ -819,7 +694,7 @@ export const MessagesPage: React.FC<MessagesPageProps> = ({
                 Select a Campus Peer
               </h3>
               <p style={{ fontSize: '14px', maxWidth: '380px', margin: '0 auto' }}>
-                Select Mani Raj from the left column to test live real-time messaging between your accounts.
+                Pick a student on the left to start a chat.
               </p>
             </div>
           )}

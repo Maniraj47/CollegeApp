@@ -1,0 +1,25 @@
+/* Campus Pulse */
+.pulse { display: flex; flex-direction: column; gap: 20px; }
+.pulse h3 { font-size: 14px; font-weight: 600; color: var(--text-muted); }
+.pulse-card { min-width: 0; padding: 22px 24px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: var(--bg-card); }
+.pulse-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 20px; }
+.pulse-tiles strong { display: block; margin: 8px 0 4px; font-size: 26px; line-height: 1.2; letter-spacing: -0.5px; }
+.pulse-tiles p, .pulse-topics p { font-size: 13px; color: var(--text-muted); }
+.pulse-topics { margin-top: 18px; display: flex; flex-direction: column; gap: 20px; list-style: none; padding: 0; }
+.pulse-row { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
+.pulse-row span { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.pulse-bar { height: 12px; margin: 8px 0 6px; }
+.pulse-bar div { height: 100%; border-radius: 0 4px 4px 0; background: var(--primary); transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pulse-empty { padding: 28px 0 12px; color: var(--text-muted); }
+.pulse-note { font-size: 13px; line-height: 1.6; color: var(--text-muted); }
+.pulse-card .pulse-note { margin-top: 20px; }
+.pulse-days { display: flex; gap: 2px; height: 120px; margin-top: 18px; border-bottom: 1px solid var(--border-color); }
+.pulse-days > div { position: relative; flex: 1; display: flex; align-items: flex-end; justify-content: center; }
+.pulse-days span { width: 100%; max-width: 24px; border-radius: 4px 4px 0 0; background: var(--primary); transition: height 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pulse-days .before span { background: #8591a8; }
+.pulse-days > div:hover::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 4px); z-index: 1; padding: 6px 10px; border-radius: 8px; background: var(--text-main); color: #fff; font-size: 12px; white-space: nowrap; }
+.pulse-days > div:first-child:hover::after { left: 0; }
+.pulse-days > div:nth-child(n + 12):hover::after { right: 0; }
+.pulse-axis { display: flex; margin-top: 8px; font-size: 12px; color: var(--text-muted); }
+.pulse-axis span { flex: 1; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .pulse-bar div, .pulse-days span { transition: none; } }

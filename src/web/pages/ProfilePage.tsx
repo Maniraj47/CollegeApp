@@ -25,11 +25,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, userData }) => {
   useEffect(() => {
     setFormData({
       displayName: userData?.displayName || user?.displayName || user?.email?.split('@')[0] || '',
-      department: userData?.department || 'Computer Science',
-      year: userData?.year || 'Junior (3rd Year)',
+      department: userData?.department || '',
+      year: userData?.year || '',
       regNo: userData?.regNo || '',
-      campus: userData?.campus || 'Main Campus',
-      bio: userData?.bio || 'Campus community member exploring academics, extracurriculars, and peer collaboration.',
+      campus: userData?.campus || '',
+      bio: userData?.bio || '',
     });
   }, [userData, user]);
 
@@ -61,7 +61,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, userData }) => {
       setTimeout(() => setSuccessMsg(null), 4000);
     } catch (err: any) {
       console.error('Error updating profile:', err);
-      alert('Failed to update profile: ' + err.message);
+      alert('Profile not saved. Please check your connection and try again.');
     } finally {
       setSaving(false);
     }
@@ -153,7 +153,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, userData }) => {
               </div>
 
               <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '16px' }}>
-                Reg No: <b>{userData?.regNo || 'Not specified'}</b> • Email: <b>{user?.email}</b> • Campus: <b>{userData?.campus || 'Main Campus'}</b>
+                Reg No: <b>{userData?.regNo || 'Not specified'}</b> • Email: <b>{user?.email}</b> • Campus: <b>{userData?.campus || 'Not specified'}</b>
               </div>
 
               <p style={{ fontSize: '14px', color: 'var(--text-main)', lineHeight: 1.6, maxWidth: '780px', backgroundColor: 'var(--bg-main)', padding: '16px', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-light)' }}>
@@ -167,7 +167,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, userData }) => {
                 Edit Your Student Profile
               </h3>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+              <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
                     Full Display Name *
@@ -195,7 +195,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, userData }) => {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. CS-2023-891"
+                    placeholder="e.g. 192210001"
                     value={formData.regNo}
                     onChange={(e) => setFormData({ ...formData, regNo: e.target.value })}
                     style={{
@@ -211,14 +211,14 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, userData }) => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+              <div className="form-row" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
                     Department / Major
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Computer Science & Engineering"
+                    placeholder="e.g. CSE"
                     value={formData.department}
                     onChange={(e) => setFormData({ ...formData, department: e.target.value })}
                     style={{
@@ -239,7 +239,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, userData }) => {
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Junior (3rd Year)"
+                    placeholder="e.g. 3rd Year"
                     value={formData.year}
                     onChange={(e) => setFormData({ ...formData, year: e.target.value })}
                     style={{
@@ -261,7 +261,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, userData }) => {
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g. North Campus Hall 4 or Commuter"
+                  placeholder="e.g. Main campus hostel, or day scholar"
                   value={formData.campus}
                   onChange={(e) => setFormData({ ...formData, campus: e.target.value })}
                   style={{
@@ -331,13 +331,9 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({ user, userData }) => {
         gap: '12px',
       }}>
         <h3 style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-main)' }}>
-          🔐 Account & Security
+          🔐 Account
         </h3>
-        <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-light)', paddingBottom: '10px' }}>
-          <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Firebase User ID (UID)</span>
-          <span style={{ fontSize: '13px', fontFamily: 'monospace', color: 'var(--text-main)' }}>{user?.uid}</span>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-light)', paddingBottom: '10px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', justifyContent: 'space-between', borderBottom: '1px solid var(--border-light)', paddingBottom: '10px' }}>
           <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Registered Email</span>
           <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>{user?.email}</span>
         </div>

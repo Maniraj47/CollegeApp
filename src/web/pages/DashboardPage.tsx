@@ -7,11 +7,16 @@ import {
   addDoc,
   doc,
   updateDoc,
+  deleteDoc,
+  increment,
   arrayUnion,
   arrayRemove,
   serverTimestamp,
 } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
+import { PostComments } from '../components/PostComments';
+import { timeLabel } from '../../utils/timeLabel';
+import { compressPhotoFile } from '../utils/compressPhotoFile';
 
 interface DashboardPageProps {
   searchQuery: string;
@@ -19,12 +24,25 @@ interface DashboardPageProps {
   userData: any;
 }
 
+const handleDelete = async (post: any) => {
+  if (!window.confirm('Delete this post? This cannot be undone.')) return;
+  try {
+    await deleteDoc(doc(firestore, 'posts', post.id));
+  } catch (e) {
+    console.warn('Delete failed:', e);
+    alert('Post not deleted. Please try again.');
+  }
+};
+
 export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user, userData }) => {
   const [posts, setPosts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [newPostText, setNewPostText] = useState('');
   const [postImage, setPostImage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [openCommentsId, setOpenCommentsId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const myName = userData?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Student';
 
   // Sync real posts from Firestore collection 'posts'
   useEffect(() => {
@@ -52,14 +70,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
     }
   }, []);
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setPostImage(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    try {
+      setPostImage(await compressPhotoFile(file));
+    } catch (err) {
+      console.warn('Could not read photo:', err);
+      alert('Could not read this photo. Please pick a JPG or PNG image.');
     }
   };
 
@@ -90,7 +108,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
       setPostImage(null);
     } catch (err: any) {
       console.error('Error creating post:', err);
-      alert('Failed to publish post: ' + err.message);
+      alert('Post not saved. Please check your connection and try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -103,10 +121,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
     try {
       await updateDoc(postRef, {
         likedBy: isLiked ? arrayRemove(user.uid) : arrayUnion(user.uid),
-        likesCount: isLiked ? Math.max(0, (post.likesCount || 1) - 1) : (post.likesCount || 0) + 1,
+        likesCount: increment(isLiked ? -1 : 1),
       });
     } catch (e) {
       console.warn('Like toggle notice:', e);
+    }
+  };
+
+  const handleShare = async (post: any) => {
+    try {
+      await navigator.clipboard.writeText(`${post.authorName} on College Hub: ${post.content}`);
+      setCopiedId(post.id);
+      setTimeout(() => setCopiedId((id) => (id === post.id ? null : id)), 2000);
+    } catch (e) {
+      console.warn('Copy failed:', e);
+      alert('Could not copy this post.');
     }
   };
 
@@ -126,10 +155,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
         gap: '20px',
       }}>
         {[
-          { label: 'Campus Feed', value: `${posts.length} Posts`, icon: '💬', color: '#4f46e5' },
-          { label: 'Logged In As', value: userData?.displayName || user?.displayName || user?.email?.split('@')[0], icon: '👤', color: '#0ea5e9' },
-          { label: 'Department', value: userData?.department || 'Engineering', icon: '🎓', color: '#10b981' },
-          { label: 'Academic Year', value: userData?.year || 'Active Term', icon: '🏛️', color: '#f59e0b' },
+          { label: 'Campus Feed', value: `${posts.length} ${posts.length === 1 ? 'Post' : 'Posts'}`, icon: '💬', color: '#4f46e5' },
+          { label: 'Logged In As', value: myName, icon: '👤', color: '#0ea5e9' },
+          { label: 'Department', value: userData?.department || 'Not set', icon: '🎓', color: '#10b981' },
+          { label: 'Academic Year', value: userData?.year || 'Not set', icon: '🏛️', color: '#f59e0b' },
         ].map((stat, i) => (
           <div key={i} style={{
             backgroundColor: 'var(--bg-card)',
@@ -175,12 +204,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
       </div>
 
       {/* Main Two-Column Layout */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '2fr 1fr',
-        gap: '28px',
-        alignItems: 'start',
-      }}>
+      <div className="feed-layout">
         {/* Left Column: Post Creator & Feed */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           
@@ -194,7 +218,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
           }}>
             <div style={{ display: 'flex', gap: '14px', marginBottom: '14px' }}>
               <img
-                src={userData?.photoUrl || user?.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${user?.displayName || 'User'}`}
+                src={userData?.photoUrl || user?.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(myName)}`}
                 alt="Avatar"
                 style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover' }}
               />
@@ -298,10 +322,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
             }}>
               <div style={{ fontSize: '36px', marginBottom: '12px' }}>📝</div>
               <h3 style={{ fontSize: '18px', fontWeight: 800, color: 'var(--text-main)', marginBottom: '8px' }}>
-                No posts yet on campus
+                {searchQuery ? 'No posts match your search' : 'No posts yet on campus'}
               </h3>
               <p style={{ fontSize: '14px', color: 'var(--text-muted)', maxWidth: '400px', margin: '0 auto 16px auto' }}>
-                Be the first to share an announcement, study question, or event with your peers!
+                {searchQuery ? 'Try another word or a student name.' : 'Be the first to share something with your peers!'}
               </p>
             </div>
           ) : (
@@ -333,13 +357,16 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
                         <span style={{ fontSize: '12px', color: 'var(--primary)', fontWeight: 700 }}>✓</span>
                       </div>
                       <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {post.authorDepartment || 'Student'} • {post.createdAt?.toDate ? new Date(post.createdAt.toDate()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Recent'}
+                        {post.authorDepartment || 'Student'} • {timeLabel(post.createdAt)}
                       </div>
                     </div>
+                    {post.authorId === user.uid ? (
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDelete(post)}>Delete</button>
+                    ) : null}
                   </div>
 
                   {/* Post Content */}
-                  <div style={{ padding: '0 24px 16px 24px', fontSize: '14px', color: 'var(--text-main)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                  <div style={{ padding: '0 24px 16px 24px', fontSize: '14px', color: 'var(--text-main)', lineHeight: 1.6, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                     {post.content}
                   </div>
 
@@ -378,11 +405,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
                         }}
                       >
                         <span>{isLiked ? '❤️' : '🤍'}</span>
-                        <span>{post.likesCount || 0} Likes</span>
+                        <span>{post.likesCount || 0} {post.likesCount === 1 ? 'Like' : 'Likes'}</span>
                       </button>
 
                       <button
-                        onClick={() => alert('Comments thread')}
+                        onClick={() => setOpenCommentsId(openCommentsId === post.id ? null : post.id)}
+                        aria-expanded={openCommentsId === post.id}
                         style={{
                           background: 'none',
                           border: 'none',
@@ -396,15 +424,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
                         }}
                       >
                         <span>💬</span>
-                        <span>Comments</span>
+                        <span>{post.commentsCount || 0} {post.commentsCount === 1 ? 'Comment' : 'Comments'}</span>
                       </button>
                     </div>
 
                     <button
-                      onClick={() => {
-                        navigator.clipboard?.writeText(window.location.href);
-                        alert('Link copied to clipboard!');
-                      }}
+                      onClick={() => handleShare(post)}
                       style={{
                         background: 'none',
                         border: 'none',
@@ -414,9 +439,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
                         fontWeight: 600,
                       }}
                     >
-                      🔗 Share
+                      {copiedId === post.id ? '✓ Copied' : '🔗 Share'}
                     </button>
                   </div>
+                  {openCommentsId === post.id ? <PostComments postId={post.id} user={user} userData={userData} /> : null}
                 </article>
               );
             })
@@ -426,38 +452,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ searchQuery, user,
         {/* Right Column: Campus Announcements & Guidelines */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           
-          <div style={{
-            backgroundColor: 'var(--bg-card)',
-            padding: '22px',
-            borderRadius: 'var(--radius-lg)',
-            border: '1px solid var(--border-color)',
-            boxShadow: 'var(--shadow-sm)',
-          }}>
-            <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              📢 Official Announcements
-            </h4>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ borderLeft: '3px solid var(--primary)', paddingLeft: '12px' }}>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>
-                  Semester Enrollment Active
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Course adds and drops available through the registrar portal.
-                </div>
-              </div>
-
-              <div style={{ borderLeft: '3px solid var(--success)', paddingLeft: '12px' }}>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>
-                  Campus Library Hours
-                </div>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                  Open 24/7 with active student ID verification.
-                </div>
-              </div>
-            </div>
-          </div>
-
           <div style={{
             backgroundColor: 'var(--bg-card)',
             padding: '22px',

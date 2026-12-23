@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { collection, query, where, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, addDoc, doc, serverTimestamp } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
 import { useAuth } from '../../hooks/useAuth';
+import { avatarUrl } from '../../utils/avatar';
+import { timeLabel } from '../../utils/timeLabel';
 
 const C = {
   background: '#fafbfc',
@@ -17,7 +19,6 @@ const C = {
   onSurface: '#191c1e',
   onSurfaceVariant: '#434656',
   outline: '#737688',
-  success: '#22c55e',
 };
 
 const ChatDetailScreen = ({ route }: any) => {
@@ -25,6 +26,7 @@ const ChatDetailScreen = ({ route }: any) => {
   const { user, userData } = useAuth();
   const [messages, setMessages] = useState<any[]>([]);
   const [inputText, setInputText] = useState('');
+  const [partnerInfo, setPartnerInfo] = useState('');
   const scrollViewRef = useRef<any>(null);
 
   const { chat } = route.params || {
@@ -32,15 +34,22 @@ const ChatDetailScreen = ({ route }: any) => {
       id: 'default',
       recipientId: 'default',
       user: 'Student',
-      avatar: 'https://api.dicebear.com/7.x/initials/svg?seed=Student',
-      online: true,
+      avatar: avatarUrl(null, 'Student'),
     },
   };
 
   const partnerId = chat.recipientId || chat.id;
   const partnerName = chat.user || chat.name || 'Student';
-  const partnerAvatar = chat.avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${partnerName}`;
+  const partnerAvatar = avatarUrl(chat.avatar, partnerName);
   const myUid = user?.uid || '';
+
+  // Department and year under the partner's name
+  useEffect(() => {
+    if (!partnerId) return;
+    return onSnapshot(doc(firestore, 'users', partnerId), (snap) => {
+      setPartnerInfo([snap.data()?.department, snap.data()?.year].filter(Boolean).join(' • '));
+    }, (err) => console.warn('Error loading chat partner:', err));
+  }, [partnerId]);
 
   // Listen to Firestore messages between myUid and partnerId
   useEffect(() => {
@@ -55,7 +64,7 @@ const ChatDetailScreen = ({ route }: any) => {
       const unsub = onSnapshot(q, (snapshot) => {
         const fetched: any[] = [];
         snapshot.docs.forEach((docSnap) => {
-          const data = docSnap.data();
+          const data = docSnap.data({ serverTimestamps: 'estimate' });
           const currentThreadId = [myUid, partnerId].sort().join('_');
           if (
             data.threadId === currentThreadId ||
@@ -66,6 +75,7 @@ const ChatDetailScreen = ({ route }: any) => {
               id: docSnap.id,
               ...data,
               outgoing: data.senderId === myUid,
+              sending: docSnap.metadata.hasPendingWrites,
             });
           }
         });
@@ -79,6 +89,9 @@ const ChatDetailScreen = ({ route }: any) => {
 
         setMessages(fetched);
         setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 100);
+      }, (err) => {
+        console.warn('Error loading messages:', err);
+        Alert.alert('Could not load messages', 'Please check your connection and try again.');
       });
 
       return () => unsub();
@@ -87,27 +100,15 @@ const ChatDetailScreen = ({ route }: any) => {
     }
   }, [myUid, partnerId]);
 
-  const handleSend = async () => {
-    const text = inputText.trim();
+  const handleSend = async (typed: string) => {
+    const text = typed.trim();
     if (!text || !myUid || !partnerId) return;
 
     const myName = userData?.displayName || user?.displayName || user?.email?.split('@')[0] || 'Student';
-    const myAvatar = userData?.photoUrl || user?.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${myName}`;
+    const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, myName);
     const threadId = [myUid, partnerId].sort().join('_');
 
     setInputText('');
-
-    // Optimistically add to UI
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: 'local_' + Date.now(),
-        text,
-        time: 'Just now',
-        outgoing: true,
-      },
-    ]);
-    setTimeout(() => scrollViewRef.current?.scrollToEnd({ animated: true }), 100);
 
     try {
       await addDoc(collection(firestore, 'messages'), {
@@ -124,6 +125,8 @@ const ChatDetailScreen = ({ route }: any) => {
       });
     } catch (err) {
       console.warn('Failed to send message:', err);
+      setInputText(text);
+      Alert.alert('Message not sent', 'Please check your connection and try again.');
     }
   };
 
@@ -135,31 +138,25 @@ const ChatDetailScreen = ({ route }: any) => {
       >
         {/* Header */}
         <View style={styles.header}>
-          <Pressable style={styles.backBtn} onPress={() => navigation.goBack()}>
+          <Pressable style={styles.backBtn} onPress={() => navigation.goBack()} accessibilityRole="button" accessibilityLabel="Go back">
             <Text style={styles.iconTxt}>←</Text>
           </Pressable>
           
           <View style={styles.headerProfile}>
             <View style={styles.avatarContainer}>
               <Image source={{ uri: partnerAvatar }} style={styles.avatar} />
-              <View style={styles.onlineDot} />
             </View>
-            <View>
+            <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Text style={styles.headerName}>{partnerName}</Text>
+                <Text style={styles.headerName} numberOfLines={1}>{partnerName}</Text>
                 <View style={styles.verifiedBadge}>
                   <Text style={styles.verifiedText}>✓</Text>
                 </View>
               </View>
-              <Text style={styles.onlineText}>● Live Chat</Text>
+              {partnerInfo ? <Text style={styles.partnerInfo}>{partnerInfo}</Text> : null}
             </View>
           </View>
           
-          <View style={styles.headerActions}>
-            <Pressable style={styles.actionBtn} onPress={() => navigation.navigate('Profile')}>
-              <View style={styles.infoIcon}><Text style={styles.infoIconTxt}>i</Text></View>
-            </Pressable>
-          </View>
         </View>
 
         {/* Chat Area */}
@@ -167,6 +164,7 @@ const ChatDetailScreen = ({ route }: any) => {
           ref={scrollViewRef}
           contentContainerStyle={styles.chatScroll} 
           style={styles.chatArea}
+          keyboardShouldPersistTaps="handled"
         >
           {messages.length === 0 ? (
             <View style={styles.emptyContainer}>
@@ -176,20 +174,18 @@ const ChatDetailScreen = ({ route }: any) => {
             </View>
           ) : (
             messages.map((msg: any) => {
-              const timeDisplay = msg.createdAt?.toDate 
-                ? new Date(msg.createdAt.toDate()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                : (msg.time || 'Just now');
+              const timeDisplay = timeLabel(msg.createdAt);
 
               return (
                 <View key={msg.id} style={[styles.messageRow, msg.outgoing ? styles.messageRowOutgoing : styles.messageRowIncoming]}>
                   {!msg.outgoing && <Image source={{ uri: partnerAvatar }} style={styles.messageAvatar} />}
-                  <View style={msg.outgoing ? { alignItems: 'flex-end' } : {}}>
+                  <View style={[styles.messageColumn, { alignItems: msg.outgoing ? 'flex-end' : 'flex-start' }]}>
                     <View style={[styles.bubble, msg.outgoing ? styles.bubbleOutgoing : styles.bubbleIncoming]}>
                       <Text style={msg.outgoing ? styles.textOutgoing : styles.textIncoming}>{msg.text}</Text>
                     </View>
                     <View style={styles.timeRow}>
                       <Text style={styles.messageTime}>{timeDisplay}</Text>
-                      {msg.outgoing && <Text style={styles.readReceipt}>✓✓</Text>}
+                      {msg.outgoing && <Text style={styles.readReceipt}>{msg.sending ? '…' : '✓'}</Text>}
                     </View>
                   </View>
                 </View>
@@ -207,14 +203,18 @@ const ChatDetailScreen = ({ route }: any) => {
               placeholderTextColor={C.outline}
               value={inputText}
               onChangeText={setInputText}
-              onSubmitEditing={handleSend}
+              onSubmitEditing={(e) => handleSend(e.nativeEvent.text)} // Return can arrive before the last letter reaches state, so take the text from the event
+              submitBehavior="submit"
+              maxLength={2000}
             />
           </View>
           
           <Pressable 
             style={[styles.sendBtn, !inputText.trim() && { opacity: 0.5 }]} 
-            onPress={handleSend}
+            onPress={() => handleSend(inputText)}
             disabled={!inputText.trim()}
+            accessibilityRole="button"
+            accessibilityLabel="Send"
           >
             <Text style={styles.sendBtnTxt}>➤</Text>
           </Pressable>
@@ -242,20 +242,14 @@ const styles = StyleSheet.create({
   backBtn: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
   iconTxt: { fontSize: 24, color: C.onSurface },
   
-  headerProfile: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  headerProfile: { flex: 1, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 12 },
   avatarContainer: { position: 'relative' },
   avatar: { width: 44, height: 44, borderRadius: 22 },
-  onlineDot: { position: 'absolute', bottom: 0, right: 0, width: 12, height: 12, borderRadius: 6, backgroundColor: C.success, borderWidth: 2, borderColor: C.surfaceLowest },
-  headerName: { fontSize: 16, fontWeight: '700', color: C.onSurface },
+  headerName: { flexShrink: 1, fontSize: 16, fontWeight: '700', color: C.onSurface },
   verifiedBadge: { width: 14, height: 14, borderRadius: 7, backgroundColor: C.primaryContainer, justifyContent: 'center', alignItems: 'center' },
   verifiedText: { color: 'white', fontSize: 8, fontWeight: 'bold' },
-  onlineText: { fontSize: 12, color: C.primary, fontWeight: '600' },
+  partnerInfo: { fontSize: 12, color: C.primary, fontWeight: '600' },
   
-  headerActions: { flexDirection: 'row', gap: 8 },
-  actionBtn: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
-  infoIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: C.surfaceContainer, justifyContent: 'center', alignItems: 'center' },
-  infoIconTxt: { fontSize: 16, fontWeight: 'bold', color: C.onSurfaceVariant },
-
   chatArea: { flex: 1 },
   chatScroll: { padding: 16, flexGrow: 1, justifyContent: 'flex-end' },
   emptyContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: 60 },
@@ -267,7 +261,8 @@ const styles = StyleSheet.create({
   messageRowOutgoing: { justifyContent: 'flex-end' },
   messageAvatar: { width: 32, height: 32, borderRadius: 16, marginRight: 8 },
   
-  bubble: { maxWidth: '75%', paddingHorizontal: 16, paddingVertical: 12, borderRadius: 18 },
+  messageColumn: { maxWidth: '75%' },
+  bubble: { paddingHorizontal: 16, paddingVertical: 12, borderRadius: 18 },
   bubbleIncoming: { backgroundColor: C.surfaceLowest, borderBottomLeftRadius: 4, borderWidth: 1, borderColor: C.surfaceContainer },
   bubbleOutgoing: { backgroundColor: C.primaryContainer, borderBottomRightRadius: 4 },
   

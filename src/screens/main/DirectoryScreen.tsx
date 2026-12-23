@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Image, Pressable, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { collection, onSnapshot } from 'firebase/firestore';
 import { firestore } from '../../config/firebaseConfig';
+import { useAuth } from '../../hooks/useAuth';
+import { avatarUrl } from '../../utils/avatar';
+import { TAB_BAR_SPACE } from '../../utils/layout';
 
 const C = {
   background: '#f7f9fb',
@@ -21,6 +24,8 @@ const C = {
 
 const DirectoryScreen = () => {
   const navigation = useNavigation<any>();
+  const { user, userData } = useAuth();
+  const myAvatar = avatarUrl(userData?.photoUrl || user?.photoURL, userData?.displayName || user?.displayName);
   const [students, setStudents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -35,8 +40,8 @@ const DirectoryScreen = () => {
         studentId: doc.data().regNo || 'Verified',
         email: doc.data().email || '',
         verified: true,
-        action: 'Connect',
-        avatar: doc.data().photoUrl || `https://api.dicebear.com/7.x/initials/svg?seed=${doc.data().displayName || 'Student'}`,
+        action: 'Message',
+        avatar: avatarUrl(doc.data().photoUrl, doc.data().displayName),
       }));
       setStudents(realUsers);
       setLoading(false);
@@ -53,11 +58,15 @@ const DirectoryScreen = () => {
       setStudents(prev => prev.map(s => s.id === id ? { ...s, action: 'Request Sent' } : s));
     } else if (action === 'Message') {
       const student = students.find(s => s.id === id);
-      navigation.navigate('ChatDetail', { chat: { name: student?.name || 'Student' } });
+      if (!student) return;
+      navigation.navigate('ChatDetail', {
+        chat: { id: student.id, recipientId: student.id, name: student.name, avatar: student.avatar },
+      });
     }
   };
 
   const filteredStudents = students.filter(student => {
+    if (student.id === user?.uid) return false;
     const name = student.name || '';
     const email = student.email || '';
     const major = student.major || '';
@@ -71,26 +80,24 @@ const DirectoryScreen = () => {
     
     let matchesFilter = true;
     if (activeFilter === 'Engineering') {
-      matchesFilter = ['Computer Science', 'Mechanical Engineering'].includes(student.major);
-    } else if (activeFilter === 'Arts & Science') {
-      matchesFilter = ['Graphic Design', 'Business Administration'].includes(student.major);
+      matchesFilter = ['CSE', 'ECE', 'EEE'].includes(student.major);
+    } else if (activeFilter === 'Bio-Tech') {
+      matchesFilter = student.major === 'BIO-TECH';
     }
     
     return matchesSearch && matchesFilter;
   });
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
-        <Pressable style={styles.iconBtn} onPress={() => Alert.alert('Friend Requests', 'Sarah T. and 2 others want to connect with you.')}>
-          <Text style={styles.iconTxt}>🔔</Text>
-        </Pressable>
+        <View style={styles.iconBtn} />
         <Text style={styles.headerTitle}>College Hub</Text>
         <Pressable style={styles.profileBtn} onPress={() => navigation.navigate('Profile')}>
-          <Image source={{ uri: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCKRZlSsme-lB6TGmwXEPErD2kQmja88j0FklGzU4Fzgg8BdaGNb5RRHpnYjci5jJ5G1m9dVv19DcQ66h_Xlp_iEVG4qm0veJIgnCGuLM3noDCVvf4UTtHSquHfJTd5aRMbUms3M4Hviya-Asgo4q9QbnZiDFtNDJEYc_bE-g2ZcHyFK9gKyH3UmsUppizhW7fk_Akf4_UqYA3bvEjJmveplDBSDNzMDrruXjxJDYRg6UoM9TgwYSzAXAQW-NmZZ17BXqTEGdSDjLE' }} style={styles.profileAvatar} />
+          <Image source={{ uri: myAvatar }} style={styles.profileAvatar} />
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={styles.listHeader}>
           <Text style={styles.screenTitle}>Student Directory</Text>
           <Text style={styles.screenSub}>Connect with verified peers across campus.</Text>
@@ -120,10 +127,10 @@ const DirectoryScreen = () => {
               <Text style={[styles.filterChipText, activeFilter === 'Engineering' && styles.filterChipTextActive]}>Engineering</Text>
             </Pressable>
             <Pressable 
-              style={[styles.filterChip, activeFilter === 'Arts & Science' && styles.filterChipActive]}
-              onPress={() => setActiveFilter('Arts & Science')}
+              style={[styles.filterChip, activeFilter === 'Bio-Tech' && styles.filterChipActive]}
+              onPress={() => setActiveFilter('Bio-Tech')}
             >
-              <Text style={[styles.filterChipText, activeFilter === 'Arts & Science' && styles.filterChipTextActive]}>Arts & Science</Text>
+              <Text style={[styles.filterChipText, activeFilter === 'Bio-Tech' && styles.filterChipTextActive]}>Bio-Tech</Text>
             </Pressable>
           </ScrollView>
         </View>
@@ -170,17 +177,17 @@ const DirectoryScreen = () => {
               </Pressable>
             </View>
           )) : (
-            <Text style={{ textAlign: 'center', marginTop: 32, color: C.outline }}>No students found matching your criteria.</Text>
+            <Text style={{ textAlign: 'center', marginTop: 32, color: C.outline }}>{loading ? 'Loading students...' : 'No students found matching your criteria.'}</Text>
           )}
         </View>
-        <View style={{ height: 40 }} />
       </ScrollView>
     </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: C.background },
+  safeArea: { flex: 1, backgroundColor: C.surfaceLowest }, // same as the header
+  page: { backgroundColor: C.background },
   header: { 
     flexDirection: 'row', 
     justifyContent: 'space-between', 
@@ -197,9 +204,9 @@ const styles = StyleSheet.create({
   iconBtn: { width: 32, height: 32, justifyContent: 'center', alignItems: 'center' },
   iconTxt: { fontSize: 18 },
   
-  content: { paddingBottom: 24 },
+  content: { paddingBottom: TAB_BAR_SPACE },
   
-  listHeader: { padding: 20 },
+  listHeader: { padding: 16 },
   screenTitle: { fontSize: 28, fontWeight: '800', color: C.onSurface, marginBottom: 4 },
   screenSub: { fontSize: 16, color: C.onSurfaceVariant, marginBottom: 16 },
   
@@ -216,7 +223,7 @@ const styles = StyleSheet.create({
   grid: { paddingHorizontal: 16, gap: 16 },
   card: { backgroundColor: C.surfaceLowest, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: C.surfaceContainer, shadowColor: C.primary, shadowOpacity: 0.04, shadowRadius: 16, shadowOffset: { width: 0, height: 4 } },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
-  studentName: { fontSize: 20, fontWeight: '700', color: C.onSurface },
+  studentName: { flexShrink: 1, fontSize: 20, fontWeight: '700', color: C.onSurface },
   verifiedBadge: { width: 20, height: 20, borderRadius: 10, backgroundColor: C.primary, justifyContent: 'center', alignItems: 'center' },
   verifiedText: { color: 'white', fontSize: 12, fontWeight: 'bold' },
   

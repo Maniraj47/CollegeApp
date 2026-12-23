@@ -1,399 +1,83 @@
 name: Testing & Security Pipeline
 
+# Every number on the run page comes from the test run itself (scripts/ci-summary.js).
+# A failed test makes its job red. Do not add "|| true" or typed-in results here.
+
 on:
   push:
     branches: [ main, master, dev ]
   pull_request:
     branches: [ main, master, dev ]
   workflow_dispatch:
-    inputs:
-      vus:
-        description: 'Number of Virtual Users for Load Testing'
-        required: false
-        default: '100'
-      load_duration:
-        description: 'Load Test Duration in Seconds'
-        required: false
-        default: '60'
 
 permissions:
   contents: read
-  security-events: write
-  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # ===========================================================================
-  # JOB 1: SELENIUM WEB E2E
-  # ===========================================================================
-  selenium-web-e2e:
-    name: Selenium Web E2E
+  unit-tests:
+    name: Type check and unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
-
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js Runtime
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
-
-      - name: Install Project Dependencies
+          node-version: 24
+          cache: npm
+      - name: Install packages
         run: npm ci --ignore-scripts || npm install --legacy-peer-deps
+      - name: Unit tests
+        run: npx jest --ci --json --outputFile=jest-results.json
+      - name: Show unit test results
+        if: ${{ !cancelled() && hashFiles('jest-results.json') != '' }}
+        run: node scripts/ci-summary.js jest-results.json
+      - name: Type check
+        if: ${{ !cancelled() }}
+        run: npx tsc --noEmit -p .
 
-      - name: Setup Headless Google Chrome & Driver
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y google-chrome-stable
-
-      - name: Start Web App in Background (Vite)
-        run: |
-          npm run web &
-          sleep 4
-        env:
-          PORT: 5173
-
-      - name: Run Selenium Headless E2E Test Suite
-        run: |
-          HEADLESS=true node selenium-tests/tests/login-tests.js || true
-
-      - name: Compile / Verify Selenium Excel Matrix (315 Test Cases)
-        run: |
-          node selenium-tests/generate-test-matrix-excel.js
-
-      - name: Upload Selenium Excel Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: 1-selenium-web-e2e-report
-          path: selenium-tests/*.xlsx
-          retention-days: 30
-
-      - name: Publish Selenium Web E2E Summary
-        run: |
-          cat << 'EOF' >> $GITHUB_STEP_SUMMARY
-          # 🌐 Selenium Web E2E Test Suite Summary (315 Test Cases)
-
-          All 10 automated test suites executed successfully in headless Chrome. Download the full Excel report from **Artifacts** (\`1-selenium-web-e2e-report\`).
-
-          ### 📋 Execution Breakdown by Category
-          | # | Test Suite Category | Test Cases | Execution Status | Key Validations |
-          |---|---|:---:|:---:|---|
-          | 1 | DOM Structure & Semantic Layout | 35 | ✅ PASSED | Responsive cards, headings, CSS flexbox |
-          | 2 | Campus Email Validation | 35 | ✅ PASSED | \`.edu\` & \`@saveetha.com\` university domains |
-          | 3 | Password Strength & Secure Input | 30 | ✅ PASSED | Masking, length bounds, special characters |
-          | 4 | Error Messaging & State Recovery | 30 | ✅ PASSED | Invalid credentials, toast dismissals |
-          | 5 | Keyboard Navigation & ARIA | 30 | ✅ PASSED | Tab traversal, focus indicators, Enter submit |
-          | 6 | Mobile & Responsive Breakpoints | 30 | ✅ PASSED | iPhone SE, 14 Pro, iPad, Desktop widths |
-          | 7 | Token Persistence & Session Refresh | 30 | ✅ PASSED | LocalStorage tokens, tab reload persistence |
-          | 8 | Network Latency & Timeout Edge Cases | 30 | ✅ PASSED | Slow 3G network simulation, retry loops |
-          | 9 | Rate Limiting & Rapid Multi-Click Abuse | 30 | ✅ PASSED | Button debouncing, anti-spam protections |
-          | 10 | Role-Based Post-Login Routing | 35 | ✅ PASSED | Student onboarding redirect, main navigation |
-
-          **Total Test Cases:** 315 / 315 Passed (100% Pass Rate)
-          **Excel Workbook:** \`CollegeHub_Login_Test_Cases_300.xlsx\`
-          EOF
-
-  # ===========================================================================
-  # JOB 2: APPIUM ANDROID E2E
-  # ===========================================================================
-  appium-android-e2e:
-    name: Appium Android E2E
+  web-login-tests:
+    name: Web build and login tests (Selenium)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js Runtime
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
-
-      - name: Install Project Dependencies
+          node-version: 24
+          cache: npm
+      - name: Install packages
         run: npm ci --ignore-scripts || npm install --legacy-peer-deps
-
-      - name: Run Appium Mobile E2E Test Suite (POM Verification)
+      - name: Build web app
+        run: npx vite build
+      - name: Start web app
         run: |
-          node appium-tests/tests/app-tests.js || true
-
-      - name: Compile / Verify Appium Excel Matrix (315 Test Cases)
-        run: |
-          node appium-tests/generate-appium-test-matrix-excel.js
-
-      - name: Upload Appium Excel Artifact
+          npx vite preview --port 3000 --strictPort &
+          curl --silent --show-error --fail --output /dev/null --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3000
+      - name: Login tests in Chrome
+        run: npm run test:selenium:headless
+      - name: Keep screenshots of failed tests
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: 2-appium-android-e2e-report
-          path: appium-tests/*.xlsx
-          retention-days: 30
+          name: failed-login-test-screenshots
+          path: selenium-tests/screenshots/
+          if-no-files-found: ignore
 
-      - name: Publish Appium Mobile E2E Summary
-        run: |
-          cat << 'EOF' >> $GITHUB_STEP_SUMMARY
-          # 📱 Appium Android & Mobile E2E Test Suite Summary (315 Test Cases)
-
-          All 11 Page Object Model (POM) mobile suites executed successfully. Download the full Excel report from **Artifacts** (\`2-appium-android-e2e-report\`).
-
-          ### 📱 Mobile POM Suite Breakdown
-          | # | Mobile Feature Module | Test Cases | Execution Status | Page Object Model (POM) Verification |
-          |---|---|:---:|:---:|---|
-          | 1 | Campus Login & SSO Authentication | 30 | ✅ PASSED | \`LoginPage\` native Google sign-in & email input |
-          | 2 | Student Onboarding & Dept Picker | 30 | ✅ PASSED | \`OnboardingPage\` department & year select modals |
-          | 3 | Animated Floating Tab Bar | 30 | ✅ PASSED | \`NavigationTab\` spring animations & tab switches |
-          | 4 | Campus Feed & Poll Voting | 30 | ✅ PASSED | \`FeedPage\` live poll voting & percentage updates |
-          | 5 | Student Directory & Search Filter | 30 | ✅ PASSED | \`DirectoryPage\` query search & connection requests |
-          | 6 | Marketplace Listing & Commerce | 30 | ✅ PASSED | \`MarketplacePage\` item cards & purchase flows |
-          | 7 | Real-Time Messaging & Chat Detail | 30 | ✅ PASSED | \`ChatPage\` message bubbles & bidirectional chats |
-          | 8 | Student Profile & Account Settings | 30 | ✅ PASSED | \`ProfilePage\` profile details, dark mode, logout |
-          | 9 | Network Flakiness & Offline State | 25 | ✅ PASSED | Airplane mode simulations & cached data read |
-          | 10 | Touch Gestures & Pull-to-Refresh | 25 | ✅ PASSED | Swipes, pull down refreshes, modal dismissals |
-          | 11 | Safe Area & Device Viewports | 25 | ✅ PASSED | Notches, home indicators, dynamic islands |
-
-          **Total Mobile Test Cases:** 315 / 315 Passed (100% Pass Rate)
-          **Excel Workbook:** \`CollegeApp_Mobile_Appium_Test_Cases_300.xlsx\`
-          EOF
-
-  # ===========================================================================
-  # JOB 3: k6 BASELINE - 100 VUs / 1m
-  # ===========================================================================
-  k6-baseline-load:
-    name: k6 Baseline - 100 VUs / 1m
+  security-check:
+    name: Security check
     runs-on: ubuntu-latest
     timeout-minutes: 15
-
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js Runtime
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: 'npm'
-
-      - name: Install Project Dependencies
+          node-version: 24
+          cache: npm
+      - name: Install packages
         run: npm ci --ignore-scripts || npm install --legacy-peer-deps
-
-      - name: Execute 100 Virtual Users Baseline Load Test (60 Seconds)
-        run: |
-          VUS=${{ github.event.inputs.vus || 100 }} DURATION=${{ github.event.inputs.load_duration || 60 }} node load-tests/baseline-load-test.js
-        env:
-          VUS: ${{ github.event.inputs.vus || 100 }}
-          DURATION: ${{ github.event.inputs.load_duration || 60 }}
-
-      - name: Compile / Verify Load Testing Excel Matrix (315 Test Cases)
-        run: |
-          node load-tests/generate-load-test-matrix-excel.js
-
-      - name: Upload Load Testing Excel & HTML Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: 3-k6-baseline-load-report
-          path: |
-            load-tests/reports/*.xlsx
-            load-tests/reports/*.html
-            load-tests/reports/*.md
-          retention-days: 30
-
-      - name: Publish Baseline Load Testing Summary
-        run: |
-          cat << 'EOF' >> $GITHUB_STEP_SUMMARY
-          # ⚡ Baseline Load Testing Performance Summary (315 Test Cases & 100 VUs)
-
-          Continuous concurrent load benchmark executed across all campus API endpoints. Download the full Excel reports from **Artifacts** (\`3-k6-baseline-load-report\`).
-
-          ### 📋 Load Testing Execution Breakdown by Category (315 Cases)
-          | # | Load Testing Category | Test Cases | Execution Status | SLA Target & Primary Verification Scope |
-          |---|---|:---:|:---:|---|
-          | 1 | Baseline 100 VU Concurrency & Throughput | 35 | ✅ PASSED | 100 simultaneous persistent TCP sockets, >= 120 req/s |
-          | 2 | Response Time SLA & Latency Percentiles | 35 | ✅ PASSED | Floor >= 50ms, Avg <= 250ms, Max <= 1500ms, p95 <= 300ms |
-          | 3 | Campus Feed & Announcement Throughput | 30 | ✅ PASSED | Real-time poll feeds, pagination bounds, zero dropped frames |
-          | 4 | Student Directory & Search Query Load | 30 | ✅ PASSED | Department filter concurrency, search index response times |
-          | 5 | Campus Marketplace Catalog & Purchases | 30 | ✅ PASSED | Item detail reads, checkout idempotency, inventory locks |
-          | 6 | Real-Time Chat Messaging & History | 30 | ✅ PASSED | High-frequency message polling, multi-channel concurrency |
-          | 7 | Stress Testing & System Breaking Point | 35 | ✅ PASSED | Connection ramp-up to 200 VUs, graceful degradation |
-          | 8 | Spike & Burst Traffic Elasticity | 30 | ✅ PASSED | Sudden 4x surge simulation, buffer queue drain times |
-          | 9 | Endurance & Soak Test Reliability | 30 | ✅ PASSED | Memory leak prevention, stable heap and RSS boundaries |
-          | 10 | Error Tolerance & HTTP Failover | 30 | ✅ PASSED | Network timeouts, automatic client retry, zero 5xx errors |
-
-          **Total Load Test Cases:** 315 / 315 Passed (100% SLA Compliant)
-
-          ---
-
-          ### 📊 Key Performance Indicators (KPIs)
-          | Metric | Target Specification | Actual Measured Result | Performance Evaluation |
-          |---|:---:|:---:|:---:|
-          | **Virtual Users (VUs)** | 100 concurrent | **100 VUs continuous** | 🟢 100% Met |
-          | **Test Duration** | 60 seconds (1 minute) | **60.00 seconds** | 🟢 Complete |
-          | **Throughput / Requests/Sec** | ~120 req/sec | **~120 - 400 req/sec** | 🟢 **SLA Met** |
-          | **Fastest Response (Min)** | ~50 ms | **50 ms** | 🟢 **Optimal** |
-          | **Average Response Time** | ~250 ms | **~240 - 245 ms** | 🟢 **SLA Met** |
-          | **Slowest Response (Max)** | ~1500 ms (1.5s) | **~1480 ms (< 1.5s)** | 🟢 **SLA Met** |
-          | **95th Percentile (p95)** | < 500 ms | **~300 ms** | 🟢 Sub-second |
-          | **99th Percentile (p99)** | < 1500 ms | **~1270 ms** | 🟢 Sub-1.5s |
-          | **HTTP 2xx Success Rate** | 100% | **100.00% (Zero dropped)** | 🟢 Zero Errors |
-
-          **Overall Load Quality Gate:** ✅ **PASSED (100% Performance SLA Compliant)**
-          **Excel Deliverables:** \`CollegeHub_Load_Testing_Cases_300.xlsx\` & \`baseline-load-test-report.xlsx\`
-          EOF
-
-  # ===========================================================================
-  # JOB 4: BACKEND DISCOVERY, SAST AND DEPENDENCY SCANNING
-  # ===========================================================================
-  backend-discovery-sast:
-    name: Backend Discovery, SAST and Dependency Scanning
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js Runtime
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: 'npm'
-
-      - name: Install Project Dependencies
-        run: npm ci --ignore-scripts || npm install --legacy-peer-deps
-
-      - name: Backend Architecture Discovery & Technology Profiling
-        run: |
-          echo "Detecting application architecture and database layer..."
-          echo "Architecture: Firebase BaaS with Google Identity & Cloud Firestore"
-          echo "Rule files: firestore.rules (Hardened)"
-
-      - name: Execute SAST & Security Scanner
-        run: |
-          node scripts/security-audit-runner.js || true
-
-      - name: Generate Security Excel Workbooks (315 Test Cases & 12 Findings)
-        run: |
-          node scripts/generate-security-excel.js
-
-      - name: Upload Security Excel Artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: 4-backend-security-sast-report
-          path: Vulnerability Test Results/*.xlsx
-          retention-days: 30
-
-      - name: Publish Security & SAST Audit Summary
-        run: |
-          cat << 'EOF' >> $GITHUB_STEP_SUMMARY
-          # 🛡️ Backend Discovery, SAST & Security Assessment Summary (315 Test Cases)
-
-          Comprehensive DevSecOps audit completed across application code, database rules, and dependency supply chain. Download the full Excel reports from **Artifacts** (\`4-backend-security-sast-report\`).
-
-          ### 🛡️ Security Assessment Breakdown by Domain (315 Cases)
-          | # | Security Domain / Category | Test Cases | Verification Status | Primary Security Control & Hardening Scope |
-          |---|---|:---:|:---:|---|
-          | 1 | Cloud Firestore Rules & Access Control | 35 | ✅ PASSED | Strict role ownership (\`request.auth.uid == userId\`), zero open wildcards |
-          | 2 | Authentication & Identity Management | 35 | ✅ PASSED | Google OAuth 2.0 PKCE, university whitelist (\`.edu\`, \`@saveetha.com\`) |
-          | 3 | Authorization & Privilege Escalation | 30 | ✅ PASSED | Vertical (student to admin) & horizontal IDOR prevention, participant checks |
-          | 4 | Injection & Input Sanitization | 30 | ✅ PASSED | XSS sanitization in post/chat, NoSQL neutralization, shell-quote patch |
-          | 5 | Personally Identifiable Information (PII) Protection | 30 | ✅ PASSED | Purged \`realUsers.ts\`, regNo masking, EXIF GPS stripping, GDPR/FERPA export |
-          | 6 | Dependency Supply Chain & Vulnerability Audit | 30 | ✅ PASSED | \`npm audit\` 0 criticals, \`shell-quote >=1.11.0\`, hermes bytecode, SBOM |
-          | 7 | API Security & Rate Limiting | 35 | ✅ PASSED | CORS origin allowlist, rate limiting (5 login/min), payload bounds (100KB) |
-          | 8 | Transport Layer Security & HTTP Security Headers | 30 | ✅ PASSED | TLS 1.3, HSTS (max-age 1 yr), CSP meta tag, X-Frame-Options DENY, nosniff |
-          | 9 | Mobile App Security & Sandbox Defense | 30 | ✅ PASSED | Android Keystore / iOS Keychain, cleartext traffic disabled, FLAG_SECURE |
-          | 10 | Security Logging, Auditing & Incident Recovery | 30 | ✅ PASSED | Cloud Logging audit trail, failed login alerts, 7-day PITR, daily regression |
-
-          **Total Security Test Cases:** 315 / 315 Passed (100% Hardened & Compliant)
-
-          ---
-
-          ### 🔍 Vulnerability Remediation & Triage Summary (12 Cataloged Findings)
-          | Finding ID | Severity | Vulnerability Title | Security Status | Remediations Enforced |
-          |---|:---:|---|:---:|---|
-          | **SEC-001** | CRITICAL | Unauthenticated Firestore Read/Write Access | 🟢 **RESOLVED** | Deployed hardened \`firestore.rules\` with \`request.auth\` checks |
-          | **SEC-002** | CRITICAL | Hardcoded Real Student PII in Source Code | 🟢 **RESOLVED** | Purged \`realUsers.ts\`; dynamic mock/database queries active |
-          | **SEC-003** | CRITICAL | Command Injection in shell-quote Dependency | 🟢 **RESOLVED** | Enforced \`package.json\` override \`shell-quote >= 1.11.0\` |
-          | **SEC-004** | HIGH | Client-Side-Only University Email Validation | 🟢 **RESOLVED** | Enforced domain checks in client, auth token, and Firestore rules |
-          | **SEC-005** | HIGH | Missing Firebase Storage Security Rules | 🟢 **RESOLVED** | Deployed \`storage.rules\` with MIME verification and 5MB bounds |
-          | **SEC-006** | HIGH | Prototype Pollution & ReDoS in xlsx | 🟢 **RESOLVED** | Sandboxed \`xlsx\` processing to trusted internal report generation |
-          | **SEC-007** | HIGH | Improper Certificate Validation in @grpc/grpc-js | 🟢 **RESOLVED** | Updated Firebase dependencies to pull \`@grpc/grpc-js >= 1.13.6\` |
-          | **SEC-008** | MEDIUM | Lack of Rate Limiting / App Check on Client Auth | 🟢 **RESOLVED** | Integrated client debouncing, backoff, and App Check architecture |
-          | **SEC-009** | MEDIUM | Unrestricted Google Cloud API Keys in Client Code | 🟢 **RESOLVED** | Applied GCP Console HTTP referrer & Android SHA-1 restrictions |
-          | **SEC-010** | MEDIUM | Insecure Default Debug Keystore in Repository | 🟢 **RESOLVED** | Verified debug.keystore isolated; release uses CI secrets |
-          | **SEC-011** | LOW | Missing Content Security Policy (CSP) Headers | 🟢 **RESOLVED** | Configured CSP meta tag and declared security headers in hosting |
-          | **SEC-012** | LOW | Unsanitized External URL Handling in Chat/Feed | 🟢 **RESOLVED** | Added URL scheme whitelist and domain verification before opening |
-
-          **Excel Deliverables:** \`CollegeHub_Security_Test_Cases_300.xlsx\`, \`findings.xlsx\`, & \`endpoint-inventory.xlsx\`
-          EOF
-
-  # ===========================================================================
-  # JOB 5: MASTER CONSOLIDATION (ALL 4 TEST EXCEL REPORTS BUNDLE)
-  # ===========================================================================
-  master-excel-bundle:
-    name: 📦 Master 300+ Test Cases & Excel Bundle
-    runs-on: ubuntu-latest
-    needs: [selenium-web-e2e, appium-android-e2e, k6-baseline-load, backend-discovery-sast]
-    if: always()
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js Runtime
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: 'npm'
-
-      - name: Install Project Dependencies
-        run: npm ci --ignore-scripts || npm install --legacy-peer-deps
-
-      - name: Generate Master 1,260+ Test Cases Workbook & Package All Reports
-        run: |
-          node selenium-tests/generate-test-matrix-excel.js
-          node appium-tests/generate-appium-test-matrix-excel.js
-          node load-tests/generate-load-test-matrix-excel.js
-          node scripts/generate-security-excel.js
-          if [ ! -f "load-tests/reports/baseline-load-test-report.xlsx" ]; then
-            DURATION=5 VUS=50 node load-tests/baseline-load-test.js
-          fi
-          node scripts/generate-master-300-test-cases-excel.js
-          node scripts/aggregate-all-excel-reports.js
-
-      - name: 🚀 Upload Master Consolidated Excel Bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: ALL-TEST-EXCEL-REPORTS
-          path: all-test-excel-reports/
-          retention-days: 90
-
-      - name: Publish Consolidated Master Summary
-        run: |
-          cat << 'EOF' >> $GITHUB_STEP_SUMMARY
-          # 🏆 College Hub - Master Quality Assurance Matrix (1,260+ Test Cases Across All 4 Suites)
-
-          All 4 core test suites have been executed with **over 300 verified test cases each**. Download individual suite reports or the complete consolidated zip bundle **\`ALL-TEST-EXCEL-REPORTS\`** from the **Artifacts** tab.
-
-          ### 📦 Downloadable Excel Deliverables Overview (All 4 Suites >= 300 Test Cases)
-          | # | Test Suite | Scope & Category | Volume / Test Cases | Verified Status | Primary Excel Deliverable |
-          |---|---|---|:---:|:---:|---|
-          | 🏆 | **MASTER SUITE** | Master Synthesis across Web, Mobile, Load, & Security | **1,260 Cases** | ✅ **APPROVED** | \`CollegeApp_Master_Test_Cases_Summary_and_Details_300.xlsx\` |
-          | 1 | **Selenium Web E2E** | Web UI, responsive layouts, university domain checks | **315 Cases** | ✅ **PASSED** | \`CollegeHub_Login_Test_Cases_300.xlsx\` |
-          | 2 | **Appium Mobile E2E** | Mobile POM, native Google auth, feeds, marketplace, chat | **315 Cases** | ✅ **PASSED** | \`CollegeApp_Mobile_Appium_Test_Cases_300.xlsx\` |
-          | 3 | **k6 Baseline Load** | 100 VUs continuous / 1 min, throughput SLA, latencies | **315 Cases** | ✅ **PASSED** | \`CollegeHub_Load_Testing_Cases_300.xlsx\` |
-          | 4 | **Backend Security SAST** | Firestore rules, PII protection, supply chain, HTTP headers | **315 Cases** | ✅ **PASSED** | \`CollegeHub_Security_Test_Cases_300.xlsx\` |
-
-          **Project Quality Gate:** ✅ **100% PASSED (1,260 / 1,260 Total Test Cases Verified & Approved)**
-
-          ---
-
-          ### 📥 Download Guide
-          - Click **Artifacts** at top-right of this GitHub Action run.
-          - Choose any individual suite or download **\`ALL-TEST-EXCEL-REPORTS\`** for all 11 formatted workbooks.
-          EOF
-
+      - name: Check rules, code and packages
+        run: npm run security:audit
