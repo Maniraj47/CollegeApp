@@ -68,6 +68,9 @@ export const planFor = (mine: Echo, echoes: Echo[], rooms: Room[], myIds: Set<st
   return { type: 'open', roomId: oldest.id, voices: group.map((e) => e.id), helpers: helper ? [helper.id] : [] };
 };
 
+/** Lines to try while Echo is still empty. Tapping one only fills the box. */
+export const EXAMPLE_LINES = ['Pointers in C make no sense to me', 'The hostel wifi is not working', 'I can help with maths'];
+
 // ─── The meaning map ───────────────────────────────────────────────────────
 const hash = (text: string) => [...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 100003, 7);
 
